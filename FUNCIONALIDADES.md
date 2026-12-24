@@ -15,7 +15,7 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 3. El modelo responde con frases cortas adaptadas al nivel, y termina con una pregunta.
 4. Texto a voz en local, empezando por la primera frase sin esperar al resto.
 
-- Situaciones: presentarse, contar la experiencia, explicar un problema técnico, reuniones, entrevista completa.
+- Situaciones: presentarse, contar la experiencia, explicar un problema técnico, reuniones, entrevista completa, y charla libre (primera versión el 2026-12-24; los temas de cada una son una propuesta).
 - **Voces:** `af_heart` (mujer, la inicial) y `am_fenrir` (hombre), ambas elegidas por el usuario el 2026-12-24. Se puede cambiar de una a otra en los ajustes; en las entrevistas cada una puede ser un personaje (propuesta).
 - No corregir en cada frase: las correcciones se muestran al terminar, para no cortar la fluidez.
 - Espera: la del prototipo (mediana de 1,93 s desde el segundo Enter) le parece adecuada al usuario (2026-12-24). No empeorarla.

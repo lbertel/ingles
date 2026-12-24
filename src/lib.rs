@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod datos;
 pub mod profesor;
+pub mod situaciones;
 pub mod texto;
 pub mod voz;
 

@@ -14,11 +14,13 @@ use std::{
 pub struct Mensaje {
     pub rol: &'static str,
     pub texto: String,
+    /// Indicación para el profesor; no forma parte de lo que se dijo.
+    pub nota: Option<String>,
 }
 
 impl Mensaje {
     pub fn nuevo(rol: &'static str, texto: impl Into<String>) -> Self {
-        Self { rol, texto: texto.into() }
+        Self { rol, texto: texto.into(), nota: None }
     }
 }
 
@@ -81,7 +83,11 @@ impl Drop for Local {
 impl Profesor for Local {
     fn responder(&mut self, charla: &[Mensaje], temperatura: f32, trozo: &mut dyn FnMut(&str)) -> Res<String> {
         let mensajes: Vec<Value> =
-            charla.iter().map(|m| json!({"role": m.rol, "content": m.texto})).collect();
+            charla.iter().map(|m| {
+                // La nota se conserva en los turnos viejos: quitarla invalidaría la caché del modelo.
+                let nota = m.nota.as_ref().map(|n| format!("\n{n}")).unwrap_or_default();
+                json!({"role": m.rol, "content": format!("{}{nota}", m.texto)})
+            }).collect();
         let cuerpo = json!({
             "messages": mensajes, "stream": true, "max_tokens": 600, "temperature": temperatura,
             "chat_template_kwargs": {"enable_thinking": false},

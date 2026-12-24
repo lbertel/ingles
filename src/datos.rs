@@ -28,8 +28,9 @@ impl Datos {
     fn preparar(db: Connection) -> Res<Self> {
         db.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = db.pragma_query_value(None, "user_version", |f| f.get(0))?;
-        match version {
-            0 => db.execute_batch(
+        if version > 2 { return Err(format!("la base de datos es de una versión más nueva ({version})").into()); }
+        if version < 1 {
+            db.execute_batch(
                 "BEGIN;
                 CREATE TABLE sesiones(
                     id INTEGER PRIMARY KEY,
@@ -50,18 +51,24 @@ impl Datos {
                     toca TEXT NOT NULL DEFAULT (date('now','localtime')));
                 PRAGMA user_version = 1;
                 COMMIT;",
-            )?,
-            1 => {}
-            v => return Err(format!("la base de datos es de una versión más nueva ({v})").into()),
+            )?;
+        }
+        if version < 2 {
+            db.execute_batch(
+                "BEGIN;
+                ALTER TABLE sesiones ADD COLUMN situacion TEXT NOT NULL DEFAULT 'libre';
+                PRAGMA user_version = 2;
+                COMMIT;",
+            )?;
         }
         Ok(Self { db, sesion: Cell::new(None) })
     }
 
-    pub fn guardar_turno(&self, usuario: &str, profesor: &str) -> Res<()> {
+    pub fn guardar_turno(&self, situacion: &str, usuario: &str, profesor: &str) -> Res<()> {
         let id = match self.sesion.get() {
             Some(id) => id,
             None => {
-                self.db.execute("INSERT INTO sesiones DEFAULT VALUES", [])?;
+                self.db.execute("INSERT INTO sesiones(situacion) VALUES (?)", [situacion])?;
                 self.db.last_insert_rowid()
             }
         };
@@ -69,6 +76,11 @@ impl Datos {
         self.db.execute("INSERT INTO turnos(sesion, usuario, profesor) VALUES (?, ?, ?)", params![id, usuario, profesor])?;
         self.db.execute("UPDATE sesiones SET fin = datetime('now') WHERE id = ?", [id])?;
         Ok(())
+    }
+
+    /// En cuántas sesiones se ha practicado una situación.
+    pub fn veces(&self, situacion: &str) -> Res<i64> {
+        Ok(self.db.query_row("SELECT count(*) FROM sesiones WHERE situacion = ?", [situacion], |f| f.get(0))?)
     }
 
     /// Un error repetido no se duplica: vuelve a empezar su repaso.
@@ -117,7 +129,9 @@ mod pruebas {
     #[test]
     fn repaso_espaciado() {
         let d = Datos::preparar(Connection::open_in_memory().unwrap()).unwrap();
-        d.guardar_turno("I has a dog", "Nice!").unwrap();
+        d.guardar_turno("reunion", "I has a dog", "Nice!").unwrap();
+        d.guardar_turno("reunion", "Bye", "Bye!").unwrap();
+        assert_eq!((d.veces("reunion").unwrap(), d.veces("libre").unwrap()), (1, 0));
         d.guardar_error("I has a dog", "I have a dog").unwrap();
         let mut dias = Vec::new();
         for bien in [true, true, false, true] {

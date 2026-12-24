@@ -8,6 +8,7 @@ use ingles::{
     audio::{Altavoz, Microfono},
     datos::Datos,
     profesor::{Local, Mensaje, Profesor},
+    situaciones::{Paso, REPETIR, SITUACIONES, Situacion, pide_repetir},
     texto::{comparable, frases, sacar_frase},
     voz::{Habla, Kokoro, Oido, VOCES},
 };
@@ -18,13 +19,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SISTEMA: &str = "You are a friendly American job interviewer talking by voice with an A2 \
-English learner whose native language is Spanish. Always start with a very short reaction of two to \
-five words. Then say at most two short, simple sentences, and end with one question. Do not correct \
-mistakes. Your words are read aloud: no lists, no symbols, no emojis, and write numbers as words. \
-What the learner says comes from speech recognition and may contain wrong words; if it makes no \
-sense, ask them to repeat it.";
-const EMPEZAR: &str = "(The learner has just joined. Greet them and ask your first question.)";
 const CORREGIR: &str = "You correct sentences from a Spanish-speaking English learner. Do not use \
 tools. Fix only real grammar mistakes with minimal changes. If the sentence is already correct, \
 return it unchanged. Answer with one corrected sentence per line, same order, no numbers, no \
@@ -34,6 +28,7 @@ struct Sesion {
     profesor: Local,
     habla: Habla,
     altavoz: Altavoz,
+    situacion: &'static Situacion,
     charla: Vec<Mensaje>,
     /// Segundos entre que el usuario termina y se oye la respuesta.
     esperas: Vec<f32>,
@@ -85,13 +80,27 @@ impl Sesion {
 
     /// Responde al usuario; si falla, su mensaje no se queda en la charla.
     fn contestar(&mut self, texto: String, oido: Option<(Instant, f32)>, datos: Option<&Datos>) -> Res<()> {
-        self.charla.push(Mensaje::nuevo("user", texto));
+        let mut m = Mensaje::nuevo("user", texto);
+        // El primer mensaje del usuario es la orden de empezar: por eso sale contado desde 1.
+        let turno = self.charla.iter().filter(|m| m.rol == "user" && m.nota.as_deref() != Some(REPETIR)).count();
+        let mut fin = false;
+        m.nota = if pide_repetir(&m.texto) { Some(REPETIR.into()) } else { match self.situacion.paso(turno) {
+            Paso::Nota(n) => Some(n),
+            Paso::Despedida(n) => { fin = true; Some(n) }
+            Paso::Nada => None,
+        } };
+        self.charla.push(m);
         if let Err(e) = self.turno(oido) {
             println!("\n  Error: {e}. Inténtalo otra vez.");
             self.charla.pop();
-        } else if let (Some(d), [.., tu, profesor]) = (datos, &self.charla[..]) {
+            return Ok(());
+        }
+        if let (Some(d), [.., tu, profesor]) = (datos, &self.charla[..]) {
             // Turno a turno: si algo se cierra de golpe, la conversación no se pierde.
-            d.guardar_turno(&tu.texto, &profesor.texto)?;
+            d.guardar_turno(self.situacion.clave, &tu.texto, &profesor.texto)?;
+        }
+        if fin {
+            println!("\n  Situación completada: {}. s: ver tus correcciones. También puedes seguir hablando.", self.situacion.nombre);
         }
         Ok(())
     }
@@ -115,12 +124,13 @@ impl Sesion {
                 continue;
             }
             for (d, c) in grupo.iter().zip(lineas) {
-                if comparable(d) == comparable(c) { continue; }
+                // Sin espacios: «web page» y «webpage» son lo mismo.
+                if comparable(d).concat() == comparable(c).concat() { continue; }
                 n += 1;
                 println!("\n  Dijiste: {d}\n  Mejor:   {c}");
                 let Some(datos) = datos else { continue };
                 match leer("  Enter: guardar para repasar. d: descartar (no lo dije así). ").as_deref() {
-                    Some("d") => {}
+                    Some("d" | "n") => {}
                     Some(_) => {
                         datos.guardar_error(d, c)?;
                         guardados += 1;
@@ -172,7 +182,7 @@ impl Sesion {
             let dias = datos.repasado(e, bien)?;
             println!("  Vuelve en {dias} {}.", if dias == 1 { "día" } else { "días" });
         }
-        println!("\nFin del repaso. Empieza la conversación.");
+        println!("\nFin del repaso.");
         Ok(())
     }
 }
@@ -219,6 +229,26 @@ fn leer(aviso: &str) -> Option<String> {
     }
 }
 
+/// `None`: se cerró la entrada.
+fn elegir(datos: &Datos) -> Res<Option<&'static Situacion>> {
+    println!("\n¿Qué quieres practicar?");
+    for (i, s) in SITUACIONES.iter().enumerate() {
+        match datos.veces(s.clave)? {
+            0 => println!("  {}. {}", i + 1, s.nombre),
+            n => println!("  {}. {} (sesiones: {n})", i + 1, s.nombre),
+        }
+    }
+    loop {
+        let Some(r) = leer("Número (Enter: 1): ") else { return Ok(None) };
+        let n = if r.is_empty() { Some(1) } else { r.parse::<usize>().ok() };
+        if let Some(s) = n.and_then(|n| n.checked_sub(1)).and_then(|i| SITUACIONES.get(i)) {
+            println!();
+            return Ok(Some(s));
+        }
+        println!("Escribe un número del 1 al {}.", SITUACIONES.len());
+    }
+}
+
 fn main() {
     if let Err(e) = conversar() {
         eprintln!("Error: {e}");
@@ -260,17 +290,21 @@ fn conversar() -> Res<()> {
         profesor,
         habla: Habla::nueva(kokoro, altavoz.clone()),
         altavoz,
-        charla: vec![Mensaje::nuevo("system", SISTEMA), Mensaje::nuevo("user", EMPEZAR)],
+        situacion: &SITUACIONES[0],
+        charla: Vec::new(),
         esperas: Vec::new(),
     };
     println!("Listo en {:.1} s.", t.elapsed().as_secs_f32());
     if let (Some(d), Some(m)) = (&datos, &mic) {
         s.repasar(d, m, &oido)?;
+        let Some(elegida) = elegir(d)? else { return Ok(()) };
+        s.situacion = elegida;
         s.habla.esperar();
         println!("Enter: hablar y Enter al terminar (también corta al profesor). \
                   r: repetir. v: cambiar de voz. s: salir y ver correcciones.\n\
                   Si escribes una frase, se envía como si la dijeras. Usa auriculares.");
     }
+    s.charla = vec![Mensaje::nuevo("system", s.situacion.sistema()), Mensaje::nuevo("user", s.situacion.inicio())];
     // El saludo, además, deja las instrucciones leídas en la caché del modelo.
     s.turno(None)?;
 

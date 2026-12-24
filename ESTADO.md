@@ -18,6 +18,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 
 - [x] Prototipo de terminal (`src/main.rs`): micrófono, Parakeet, Gemma, Kokoro y correcciones al salir. El usuario lo probó el 2026-12-24: **rapidez y nivel de inglés adecuados.**
 - [x] Sesiones, errores y repaso espaciado en SQLite (`src/datos.rs`), probado con datos simulados; **falta que el usuario use el repaso con su voz.**
+- [x] Seis situaciones con guion (`src/situaciones.rs`), probadas con texto escrito: entrevista completa (16 turnos), presentarse y reunión. Sin probar: experiencia y problema técnico. **Falta que el usuario las use con su voz.**
 
 ## Prototipo
 
@@ -29,6 +30,8 @@ target/release/ingles --mudo --wav a.wav b.wav          # medir con grabaciones,
 
 - `audio.rs` (micrófono y altavoz abiertos toda la sesión), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (cortar frases y volver pronunciable el texto), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
 - `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, `rusqlite` sin `bundled`). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; `--wav` no guarda nada.
+- `situaciones.rs`: cada tema dura dos turnos (pregunta y seguimiento). La aplicación añade al mensaje del usuario una nota entre corchetes con el paso siguiente; no se muestra, no se guarda y no se corrige. Las notas viejas se conservan en la charla para no invalidar la caché del modelo. Pedir que repita no hace avanzar el guion (se detecta por palabras clave).
+- La base está en la versión 2 (`sesiones.situacion`); se actualiza sola desde la 1.
 - Al salir se corrige frase a frase, en grupos de 10, y el usuario guarda o descarta cada corrección (puede ser un fallo de la transcripción). Al empezar se repasan hasta 5: si acierta vuelven a los 3, 7, 14, 30 y 60 días; si falla, al día siguiente.
 - Pruebas: `cargo test --release`; con los modelos de voz, `cargo test --release -- --include-ignored`.
 - Lanza `llama-server` en un puerto libre y lo cierra al salir; el sistema lo termina también si la app muere.
@@ -95,6 +98,8 @@ target/release/ingles --mudo --wav a.wav b.wav          # medir con grabaciones,
 - A Kokoro le faltan los números y muchas formas corrientes: «dogs», «wanted», «lived», «questions», «developers», «what's», posesivos. `texto.rs` escribe los números en letra, deletrea las siglas, calcula los fonemas de -s, 's, -ed e -ing a partir de la base, y avisa en pantalla de lo demás. Parakeet entiende bien las palabras calculadas, con las dos voces (3 frases).
 - Los fonemas se pasan solo cuando hacen falta: así, `sherpa-onnx` parte la frase en cada coma y alarga la pausa (~0,35 s medidos en una frase).
 - El léxico dice siempre «the» como «thee» y «a» como «ei». Sin tratar: decidirlo escuchando.
+- Con las situaciones ya puestas (charla libre, mismas 5 grabaciones): mediana 2,14 s, peor 2,30 s; antes de ellas, 1,82 s y 2,41 s. Con tan pocos turnos no se distingue de la variación normal; vigilarlo.
+- Fallos vistos en Gemma: alguna pregunta mal construida («What else you do at work?») y alguna corrección de estilo que no es un error («every day at night» por «every night»).
 - Fallo visto: a «She doesn't like the meeting…», fuera de contexto, el profesor pidió repetir. Y las correcciones a veces cambian lo mal transcrito, no lo mal dicho («computer science five years»).
 
 **Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
@@ -127,7 +132,7 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Que el usuario use el guardado y el repaso un par de días. Después: situaciones (presentarse, reuniones, entrevista completa) y prueba de nivel.
+1. Que el usuario use las situaciones, el guardado y el repaso un par de días. Después: prueba de nivel e interfaz egui.
 2. Preguntar si el micrófono corta el principio o el final de las frases (no lo ha comentado).
 3. Ampliar `datos/lexico-extra.txt` con lo que avise el prototipo.
 4. Implementar `Profesor` con `agy`.
