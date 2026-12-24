@@ -28,7 +28,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 ```sh
 cargo build --release
 target/release/ingles                                   # la ventana
-./instalar.sh                                           # añadirla a fuzzel (solo toca ~/.local; sin ejecutar aún)
+./instalar.sh                                           # añadirla a fuzzel (solo toca ~/.local; instalada el 2026-12-24, repetir tras cada cambio)
 target/release/terminal --mudo --wav a.wav b.wav        # medir con grabaciones, sin sonido ni ventana
 target/release/terminal --mudo --nivel B1 --situacion reunion < frases.txt
 cargo test --release                                    # con modelos de voz: -- --include-ignored
