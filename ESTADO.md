@@ -12,6 +12,11 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Instalado `llama-cpp` 1.2.0 con pacman (trae `ggml`).
 - [x] Gemma 4 E4B descargado, verificado y medido.
 - [x] `agy` con sesión iniciada; medido como profesor.
+- [x] Kokoro medido (modelo completo, 4 hilos) y voces elegidas; léxico propio en `datos/lexico-extra.txt`.
+- [x] Grabador (`grabar`) y comparador de transcripción (`medir_oido`); las 10 frases del usuario, grabadas.
+- [x] Parakeet elegido como transcriptor con la voz del usuario.
+
+Aún no hay aplicación: solo programas de medición en `src/bin` y pruebas en `pruebas/`.
 
 ## Mediciones (reales)
 
@@ -58,10 +63,11 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 
 | Modelo | Fallos según `medir_oido` | Leído a mano | Tiempo por frase |
 |---|---|---|---|
-| **Parakeet** | 28/83 | **7/75 palabras (9 %)** | 0,2-0,7 s |
-| Moonshine | 50/83 | 2 frases largas en blanco y varias mal | 0,1-0,2 s |
+| **Parakeet** | 20/83 | **7/83 palabras (8 %)** | 0,2-0,7 s |
+| Moonshine | 54/83 | 2 frases largas en blanco y varias mal | 0,1-0,2 s |
 
-- El recuento automático exagera: la frase 8 se cortó (0,9 s, no cuenta), la 2 se leyó dos veces, la 1 tiene voz extra al final y «8» equivale a «eight».
+- El recuento automático exagera: la frase 2 se leyó dos veces, la 1 tiene voz extra al final y «8» equivale a «eight».
+- La frase 8 (sonidos «th» y «v») se repitió porque había quedado cortada: Parakeet la transcribe sin fallos. Moonshine añade delante una frase que no está en el texto; no se ha escuchado el audio para saber si es ruido o invención.
 - **Se elige Parakeet.** Moonshine sigue en disco solo hasta terminar el prototipo.
 - **Riesgo confirmado en parte:** en la frase 10 Parakeet escribió «doesn't» y Moonshine oyó «don't»: probablemente lo arregló. También «since five years» pasó a «science five years».
 - **Pista útil:** Parakeet da la confianza de cada fragmento (`ys_log_probs`). En los cambios dudosos bajó («doesn» 0,59; «used» 0,61), pero no en todos («it's», «science»). Idea: marcar lo que baje de ~0,8 y preguntar «¿dijiste X o Y?» en vez de corregir a ciegas. Son muy pocos datos para fijar el umbral.
@@ -96,10 +102,9 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Repetir la frase 8 (`target/release/grabar 8`), que quedó cortada; tiene los sonidos «th» y «v», difíciles para hispanohablantes.
-2. Prototipo de terminal que una todo, y medir la espera total.
-3. Ampliar `datos/lexico-extra.txt` y tratar las palabras desconocidas.
-4. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
+1. Prototipo de terminal que una todo, y medir la espera total.
+2. Ampliar `datos/lexico-extra.txt` y tratar las palabras desconocidas.
+3. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
 
 ## Sin confirmar
 
