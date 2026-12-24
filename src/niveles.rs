@@ -64,7 +64,7 @@ out weak points or implications, and end with one demanding question. Never simp
 ];
 
 /// El que se usa mientras el usuario no elija otro.
-pub const INICIAL: usize = 1;
+pub const INICIAL: usize = 0;
 
 pub fn posicion(clave: &str) -> Option<usize> {
     NIVELES.iter().position(|n| n.clave == clave)

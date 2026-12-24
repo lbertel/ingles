@@ -1,7 +1,7 @@
 //! Conversación sin ventana, para medir y probar.
 //! Uso: terminal [--mudo] [--situacion clave] --wav a.wav b.wav   con grabaciones
 //!      terminal [--mudo] [--situacion clave] < frases.txt       una frase escrita por línea
-//!      --nivel A1|A2|B1|B2|C1     por defecto, A2
+//!      --nivel A1|A2|B1|B2|C1     por defecto, A1
 //! Nunca guarda nada, salvo que INGLES_DATOS indique un archivo.
 use ingles::{
     nucleo::{Evento, Nucleo, Opciones, Orden},

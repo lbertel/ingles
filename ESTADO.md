@@ -20,7 +20,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Sesiones, errores y repaso espaciado en SQLite (`src/datos.rs`), probado con datos simulados; **falta que el usuario use el repaso con su voz.**
 - [x] Seis situaciones con guion (`src/situaciones.rs`), probadas con texto escrito: entrevista completa (16 turnos), presentarse y reunión. Sin probar: experiencia y problema técnico. **Falta que el usuario las use con su voz.**
 - [x] Ventana con egui (`src/gui/`): inicio, conversación, correcciones y repaso (fases 1 y 2 del plan). Probada con teclado simulado, capturas y un recorrido real con micrófono en silencio. **Falta que el usuario la use con su voz.**
-- [x] Fase 3: niveles A1 a C1 (`src/niveles.rs`), con selector en el inicio y 15 situaciones repartidas por nivel. A2 es el inicial y conserva las instrucciones que aprobó el usuario. **Falta que los pruebe con su voz.**
+- [x] Fase 3: niveles A1 a C1 (`src/niveles.rs`), con selector en el inicio y 15 situaciones repartidas por nivel. Empieza en A1 (`INICIAL`, pedido por el usuario el 2026-12-24); A2 conserva las instrucciones que aprobó. **Falta que los pruebe con su voz.**
 
 ## La aplicación
 
