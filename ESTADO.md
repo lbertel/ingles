@@ -37,6 +37,24 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 
 **Conclusión:** sirve como profesor por defecto y también corrige bien en esta prueba, que es pequeña (20 frases sueltas y escritas). `agy` queda para revisiones más finas.
 
+**Voz con Kokoro v1.0** (`sherpa-onnx` 2.0.4, `medir_kokoro`, voz af_heart):
+
+| Modelo | Hilos | RTF | Frase corta (1,4 s de audio) | RAM máx. |
+|---|---|---|---|---|
+| **completo** | **4** | **0,29-0,32** | **0,43 s** | 570 MB |
+| completo | 5 | 0,27-0,29 | 0,41 s | 570 MB |
+| completo | 6 | 0,37-0,40 | 0,55 s | 570 MB |
+| int8 | 6 | 0,88-1,07 | 1,56 s | 390 MB |
+
+- Se queda el completo con 4 hilos. El int8 es más lento en esta CPU: borrado. Carga en ~1,3 s.
+- **Kokoro se salta sin avisar al usuario las palabras que no están en su léxico** (Kubernetes, GitHub, API, AWS, backend, Luis…). `sherpa-onnx` 2 ya no usa espeak-ng (así que tampoco su licencia GPL). Solución probada: `datos/lexico-extra.txt`, una palabra por línea con los fonemas de `tokens.txt`. La app debe detectar las palabras desconocidas antes de hablar y, como mínimo, deletrear las siglas.
+- Espera total prevista, sin medir: primera frase de Gemma (0,9-1,8 s) + Kokoro (0,4-0,8 s) + transcripción. La meta de 2 s es difícil; reducir la primera frase ayuda.
+
+## Modelos de voz descargados
+
+En `~/.local/share/ingles/modelos`, sumas SHA-256 verificadas; origen: https://github.com/k2-fsa/sherpa-onnx/releases (etiquetas `tts-models` y `asr-models`):
+`kokoro-multi-lang-v1_0`, `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, `sherpa-onnx-moonshine-base-en-quantized-2026-02-27`, `silero_vad.onnx`.
+
 ## Modelo local: volver a descargarlo
 
 Ya está descargado y verificado en `~/.local/share/ingles/modelos` (`google/gemma-4-E4B-it-qat-q4_0-gguf`, 5,15 GB, Apache 2.0).
@@ -60,8 +78,11 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Prototipo de terminal. Antes, proponer al usuario los modelos de voz con tamaño y dependencias. Candidatos: Moonshine, Parakeet o `whisper-cpp` (en los repos) para entender; Kokoro 82M para hablar. Medir con la voz del usuario: no hay datos publicados con acento no nativo.
-2. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
+1. El usuario elige voz: `mpv pruebas/resultados/voces/*.wav` (se regeneran con `medir_kokoro <carpeta> 4 pruebas/resultados/voces`).
+2. Grabar al usuario leyendo unas 10 frases y comparar Parakeet con Moonshine; borrar el que pierda. Añadir `cpal` (aprobado) para el micrófono.
+3. Prototipo de terminal que una todo, y medir la espera total.
+4. Ampliar `datos/lexico-extra.txt` y tratar las palabras desconocidas.
+5. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
 
 ## Sin confirmar
 

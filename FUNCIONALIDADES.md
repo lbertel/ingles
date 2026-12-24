@@ -33,8 +33,8 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 |---|---|---|
 | Conversación | Gemma 4 E4B con `llama-server` (llama.cpp) | Medido: válido |
 | Revisión al terminar | `agy` (Antigravity) | Latencia medida |
-| Voz a texto | Moonshine, Parakeet o whisper.cpp | Por probar con la voz del usuario |
-| Texto a voz | Kokoro 82M | Por probar |
+| Voz a texto | Parakeet o Moonshine con `sherpa-onnx` | Por probar con la voz del usuario |
+| Texto a voz | Kokoro v1.0 completo con `sherpa-onnx`, 4 hilos | Medido: válido |
 | Interfaz | egui | Después del prototipo |
 
 El profesor debe ser intercambiable (un trait): local por defecto, `agy` como alternativa.

@@ -1,0 +1,13 @@
+[package]
+name = "ingles"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Voz en local. Al compilar descarga de GitHub sus librerías estáticas.
+sherpa-onnx = "2.0.4"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
