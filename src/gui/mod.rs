@@ -137,6 +137,10 @@ pub struct App {
     voz: usize,
     /// Posición en `NIVELES`.
     nivel: usize,
+    /// El profesor elegido para conversar.
+    nube: bool,
+    /// Quién lleva la charla abierta: puede volver a este PC si la nube falla.
+    en_nube: bool,
     seccion: Seccion,
     /// Lo que el usuario lleva escrito y de qué tarea; se guarda al salir de ella.
     borrador: String,
@@ -187,6 +191,8 @@ impl App {
             aviso: None,
             voz: 0,
             nivel: INICIAL,
+            nube: false,
+            en_nube: false,
             seccion: Seccion::Conversar,
             borrador: String::new(),
             tarea: None,
@@ -218,6 +224,8 @@ impl App {
         let nivel = app.con_datos(|d| d.ajuste("nivel")).flatten();
         if let Some(n) = nivel.and_then(|n| posicion(&n)) { app.nivel = n; }
         app.pedir(Orden::Nivel(&NIVELES[app.nivel]));
+        app.nube = app.con_datos(|d| d.ajuste("profesor")).flatten().is_some_and(|p| p == "nube");
+        app.pedir(Orden::Nube(app.nube));
         app.contar();
         app
     }
@@ -269,6 +277,7 @@ impl App {
                 self.esperando = false;
             }
             Evento::Conversacion => self.empezada = true,
+            Evento::EnNube(si) => self.en_nube = si,
             Evento::Tu(t, _) => {
                 self.aviso = None;
                 if let Pantalla::Repaso(r) = &mut self.pantalla {
@@ -482,6 +491,13 @@ impl App {
         self.pedir(Orden::Nivel(&NIVELES[i]));
     }
 
+    pub fn elegir_profesor(&mut self, nube: bool) {
+        self.nube = nube;
+        self.aviso = None;
+        self.con_datos(|d| d.cambiar_ajuste("profesor", if nube { "nube" } else { "local" }));
+        self.pedir(Orden::Nube(nube));
+    }
+
     /// El nivel que toca practicar: el siguiente al superado, o el elegido si no hay prueba.
     fn por_practicar(&self, h: Habilidad) -> usize {
         self.pruebas[h as usize].first().map_or(self.nivel, |p| p.0.min(NIVELES.len() - 1))
@@ -582,6 +598,20 @@ impl App {
             Seccion::Escribir => return self.lista_tareas(ui),
             Seccion::Progreso => return self.progreso(ui),
         }
+
+        ui.horizontal(|ui| {
+            ui.label(suave(ui, "Profesor:"));
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (nube, nombre) in [(false, "En este PC"), (true, "En la nube")] {
+                if ui.selectable_label(self.nube == nube, nombre).clicked() && self.nube != nube { self.elegir_profesor(nube); }
+            }
+        });
+        ui.label(suave(ui, if self.nube {
+            "Conversa mejor, pero necesita internet y gasta tu cuota de Antigravity. El texto de lo que dices se envía a Google, que puede revisarlo: no cuentes nada confidencial. Tu voz no se envía."
+        } else {
+            "Funciona sin internet y nada de lo que dices sale de este ordenador."
+        }).small());
+        ui.add_space(4.0);
 
         let hueco = 12.0;
         let columnas = if ui.available_width() >= 620.0 { 2 } else { 1 };
@@ -1069,6 +1099,9 @@ impl App {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(RichText::new(format!("{}  ·  {}", self.situacion.nombre, NIVELES[self.nivel].clave)).size(19.0));
+                if self.empezada {
+                    ui.label(suave(ui, if self.en_nube { "Profesor en la nube: se envía tu texto" } else { "Profesor en este PC" }).small());
+                }
                 let total = self.situacion.turnos();
                 if total > 0 {
                     let n = self.progreso.min(total);
@@ -1684,6 +1717,18 @@ mod pruebas {
         assert_eq!(b.app.escrito.as_deref(), Some("I am Luis"));
         b.tecla(Key::Enter, false);
         assert_eq!(b.pedidas(), ["escribir"]);
+    }
+
+    #[test]
+    fn se_ve_quien_lleva_la_charla() {
+        let mut b = Banco::nuevo();
+        b.app.elegir_profesor(true);
+        assert!(matches!(b.app.pedidas.borrow().last(), Some(Orden::Nube(true))));
+        b.app.recibir(Evento::EnNube(true));
+        assert!(b.app.en_nube);
+        // Si la nube falla, la elección se conserva para la próxima charla.
+        b.app.recibir(Evento::EnNube(false));
+        assert!(b.app.nube && !b.app.en_nube);
     }
 
     #[test]

@@ -15,7 +15,7 @@ fn varios(a: &mut App, e: impl IntoIterator<Item = Evento>) {
     e.into_iter().for_each(|e| a.recibir(e));
 }
 
-const ESCENAS: [Escena; 26] = [
+const ESCENAS: [Escena; 28] = [
     ("01-inicio-cargando", |_| {}),
     ("02-inicio", |a| a.recibir(Listo(2.0))),
     ("03-charla-empezando", |a| a.conversar(situacion("presentarse").unwrap())),
@@ -50,6 +50,8 @@ const ESCENAS: [Escena; 26] = [
     ("23-prueba-escuchar", |a| { a.empezar_prueba(); a.recibir(Estado(Hablando)); }),
     ("24-prueba-escribir", |a| { a.recibir(Estado(Libre)); a.examinar(Habilidad::Escribir); a.empezar_prueba(); }),
     ("25-prueba-hablar", |a| { a.examinar(Habilidad::Hablar); a.empezar_prueba(); a.recibir(Estado(Hablando)); a.recibir(Estado(Libre)); }),
+    ("27-inicio-nube", |a| { a.ver(Seccion::Conversar); a.elegir_profesor(true); }),
+    ("28-charla-nube", |a| { a.conversar(situacion("presentarse").unwrap()); varios(a, [Conversacion, EnNube(true), Trozo("Hi there! What is your name?".into()), FinRespuesta, Estado(Libre)]); }),
     ("26-prueba-resultado", |a| [true, true, true, true, false, false].into_iter().for_each(|b| a.contestar(b))),
 ];
 

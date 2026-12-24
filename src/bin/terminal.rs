@@ -3,6 +3,7 @@
 //!      terminal [--mudo] [--situacion clave] < frases.txt       una frase escrita por línea
 //!      --redaccion                 el texto de la entrada es una redacción: solo lo corrige
 //!      --nivel A1|A2|B1|B2|C1     por defecto, A1
+//!      --nube                      conversa el modelo de la nube (gasta cuota de Antigravity)
 //! Nunca guarda nada, salvo que INGLES_DATOS indique un archivo.
 use ingles::{
     nucleo::{Evento, Nucleo, Opciones, Orden},
@@ -13,13 +14,14 @@ use std::{io::Write, path::PathBuf};
 
 fn main() {
     let (mut mudo, mut con_wav, mut situacion, mut ordenes) = (false, false, &SITUACIONES[0], Vec::new());
-    let mut redaccion = false;
+    let (mut redaccion, mut nube) = (false, false);
     let mut nivel = &NIVELES[INICIAL];
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match &*a {
             "--mudo" => mudo = true,
             "--wav" => con_wav = true,
+            "--nube" => nube = true,
             "--redaccion" => redaccion = true,
             "--situacion" => {
                 let clave = args.next().unwrap_or_default();
@@ -50,6 +52,7 @@ fn main() {
         || {},
     );
     nucleo.pedir(Orden::Nivel(nivel));
+    nucleo.pedir(Orden::Nube(nube));
     if redaccion {
         let lineas: Vec<String> = ordenes.into_iter().filter_map(|o| if let Orden::Escribir(l) = o { Some(l) } else { None }).collect();
         nucleo.pedir(Orden::CorregirTexto(lineas.join("\n")));

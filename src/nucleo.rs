@@ -5,7 +5,7 @@ use crate::{
     audio::{Altavoz, Microfono, Volumen},
     datos::Datos,
     niveles::{INICIAL, NIVELES, Nivel},
-    profesor::{Local, Mensaje, Profesor},
+    profesor::{Local, Mensaje, Nube, Profesor},
     situaciones::{Paso, REPETIR, Situacion, pide_repetir},
     texto::{comparable, frases, sacar_frase},
     voz::{Habla, Kokoro, Oido},
@@ -43,6 +43,9 @@ pub enum Orden {
     Voz(usize),
     /// Vale desde la conversación siguiente; la velocidad de la voz, desde ya.
     Nivel(&'static Nivel),
+    /// Quién conversa desde la próxima vez: un modelo en la nube (solo recibe texto) o el de este PC.
+    /// Las correcciones las hace siempre el de este PC.
+    Nube(bool),
     /// Termina la conversación y revisa lo que dijo el usuario.
     Corregir,
     /// Revisa un texto escrito por el usuario.
@@ -80,6 +83,8 @@ pub enum Evento {
     /// Texto del profesor según llega.
     Trozo(String),
     FinRespuesta,
+    /// Quién lleva la conversación: `true`, la nube.
+    EnNube(bool),
     /// El profesor no pudo contestar: el último mensaje del usuario no cuenta.
     TurnoFallido(String),
     /// Turnos hechos del guion.
@@ -147,6 +152,10 @@ impl Drop for Nucleo {
 struct Sesion<'a> {
     emitir: &'a dyn Fn(Evento),
     profesor: Local,
+    quiere_nube: bool,
+    nube: Option<Nube>,
+    /// Donde trabaja `agy`.
+    carpeta_nube: PathBuf,
     oido: Oido,
     habla: Habla,
     altavoz: Altavoz,
@@ -178,6 +187,9 @@ impl<'a> Sesion<'a> {
         Ok(Self {
             emitir,
             profesor,
+            quiere_nube: false,
+            nube: None,
+            carpeta_nube: op.modelos.with_file_name("agente"),
             oido,
             habla: Habla::nueva(kokoro, altavoz.clone()),
             altavoz,
@@ -237,6 +249,8 @@ impl<'a> Sesion<'a> {
         match o {
             Orden::Conversar(s) => {
                 self.emitir(Evento::Conversacion);
+                if let Err(e) = self.preparar_nube() { self.emitir(Evento::Aviso(format!("{e}. Sigues con el profesor de este PC."))); }
+                self.emitir(Evento::EnNube(self.nube.is_some()));
                 self.situacion = Some(s);
                 self.charla = vec![Mensaje::nuevo("system", s.sistema(self.nivel)), Mensaje::nuevo("user", s.inicio())];
                 if let Some(d) = &self.datos { d.nueva_sesion(self.nivel.clave); }
@@ -310,6 +324,10 @@ impl<'a> Sesion<'a> {
                 self.nivel = n;
                 self.habla.velocidad = n.velocidad;
             }
+            Orden::Nube(si) => {
+                self.quiere_nube = si;
+                self.preparar_nube()?;
+            }
             Orden::Corregir => {
                 // El primer mensaje del usuario es la orden de empezar.
                 let dichas = self.charla.iter().filter(|m| m.rol == "user").skip(1).flat_map(|m| frases(&m.texto)).collect();
@@ -329,8 +347,20 @@ impl<'a> Sesion<'a> {
                 self.mic = None;
                 self.situacion = None;
                 self.pasar_a(Estado::Libre);
+                // Deja abierto el de la próxima charla: así el saludo tarda menos.
+                self.preparar_nube()?;
             }
             Orden::Salir => unreachable!(),
+        }
+        Ok(())
+    }
+
+    /// Un `agy` sin estrenar si se conversa en la nube; ninguno si no.
+    fn preparar_nube(&mut self) -> Res<()> {
+        if !self.quiere_nube { self.nube = None; }
+        else if self.nube.as_ref().is_none_or(Nube::usada) {
+            self.nube = None;
+            self.nube = Some(Nube::lanzar(&self.carpeta_nube)?);
         }
         Ok(())
     }
@@ -362,7 +392,7 @@ impl<'a> Sesion<'a> {
         let (mut pendiente, mut faltan) = (String::new(), Vec::new());
         let (mut texto1, mut frase1) = (None, None);
         let (habla, emitir) = (&self.habla, self.emitir);
-        let r = self.profesor.responder(&self.charla, 0.7, &mut |t| {
+        let mut al_llegar = |t: &str| {
             texto1.get_or_insert_with(|| inicio.elapsed().as_secs_f32());
             emitir(Evento::Trozo(t.to_owned()));
             pendiente.push_str(t);
@@ -370,7 +400,26 @@ impl<'a> Sesion<'a> {
                 frase1.get_or_insert_with(|| inicio.elapsed().as_secs_f32());
                 faltan.extend(habla.decir(&f));
             }
-        })?;
+        };
+        let mut empezo = false;
+        let de_la_nube = self.nube.as_mut().map(|n| n.responder(&self.charla, 0.7, &mut |t| {
+            empezo = true;
+            al_llegar(t);
+        }));
+        let r = match de_la_nube {
+            Some(Ok(r)) => r,
+            otro => {
+                if let Some(Err(e)) = otro {
+                    // El resto de la charla sigue aquí: `agy` ya no la conoce entera.
+                    self.nube = None;
+                    emitir(Evento::EnNube(false));
+                    // Con la respuesta a medias, otra encima no se entendería.
+                    if empezo { return Err(format!("se cortó la nube ({e}); reenvíalo y sigue el profesor de este PC").into()); }
+                    emitir(Evento::Aviso(format!("La nube falla: {e}. Sigue el profesor de este PC.")));
+                }
+                self.profesor.responder(&self.charla, 0.7, &mut al_llegar)?
+            }
+        };
         if r.is_empty() { return Err("el profesor no contestó nada".into()); }
         if !pendiente.trim().is_empty() {
             frase1.get_or_insert_with(|| inicio.elapsed().as_secs_f32());

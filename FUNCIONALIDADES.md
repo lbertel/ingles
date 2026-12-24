@@ -43,12 +43,13 @@ Requisito del usuario (2026-12-24): escuchar, leer, escribir y hablar, para apre
 | Pieza | Opción | Estado |
 |---|---|---|
 | Conversación | Gemma 4 E4B con `llama-server` (llama.cpp) | Medido: válido |
-| Revisión al terminar | `agy` (Antigravity) | Latencia medida |
+| Conversación en la nube, opcional | `agy` (Antigravity) con claude-sonnet-5-5-low | Medido: válido |
+| Revisión al terminar | Gemma 4 E4B | Medido: válido |
 | Voz a texto | Parakeet TDT 0.6B v2 int8 con `sherpa-onnx` | Medido con el usuario: válido, con reservas (ver `ESTADO.md`) |
 | Texto a voz | Kokoro v1.0 completo con `sherpa-onnx`, 4 hilos | Medido: válido |
 | Interfaz | egui | Primera versión el 2026-12-24 |
 
-El profesor debe ser intercambiable (un trait): local por defecto, `agy` como alternativa.
+El usuario elige el profesor: en este PC (por defecto) o en la nube (pedido el 2026-12-24). A la nube solo va texto, nunca audio; si falla, sigue el local.
 
 ## Fuera de la primera versión
 

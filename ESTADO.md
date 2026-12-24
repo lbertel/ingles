@@ -24,6 +24,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Fase 4: 14 lecciones (`src/lecciones.rs`), 6 de A1 y 8 de A2: explicación en español, ejemplos con voz, 6 ejercicios hablados y charla para aplicarlo. **Falta que el usuario las haga con su voz y opine del contenido.** Ampliadas el 2026-12-24 a **35**: A1 9, A2 11, B1 6, B2 5 y C1 4 (`src/lecciones_mas.rs`).
 - [x] Las cuatro habilidades (pedido por el usuario el 2026-12-24), de A1 a C1 (`src/textos.rs`): **escuchar** (17 diálogos con dos voces, preguntas y dictado), **leer** (17 textos con vocabulario y preguntas) y **escribir** (13 tareas que corrige Gemma). Hablar son las conversaciones y las lecciones. **Falta que el usuario las pruebe.**
 - [x] Fase 5: prueba de nivel orientativa por habilidad (`src/prueba.rs`, 100 preguntas) y sección «Progreso». Comprobada con pruebas automáticas y un recorrido real con micrófono (una pregunta). **Falta que el usuario la haga; el nivel que da no se ha contrastado con ningún examen.**
+- [x] Profesor a elegir en «Conversar» (pedido por el usuario el 2026-12-24): **en este PC** (Gemma, por defecto) o **en la nube** (`agy`, claude-sonnet-5-5-low). Probado con grabaciones y texto escrito; la ventana, con pruebas y capturas. **Falta que el usuario lo use con su voz.**
 
 ## La aplicación
 
@@ -40,7 +41,7 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 
 - `nucleo.rs`: toda la sesión en su hilo; recibe `Orden` y emite `Evento`. La ventana y la terminal solo hablan con él y nunca esperan a los modelos.
 - `gui/`: `mod.rs` (pantallas), `tema.rs` (tamaños, contraste mínimo 4,5) y `paleta.rs` (tema del escritorio, de `ajedrez`).
-- `audio.rs` (el micrófono se abre al conversar o repasar y se suelta al terminar), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (frases, comparación y pronunciación), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
+- `audio.rs` (el micrófono se abre al conversar o repasar y se suelta al terminar), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (frases, comparación y pronunciación), `profesor.rs` (trait `Profesor`: `Local` y `Nube`).
 - `niveles.rs`: instrucciones y velocidad de la voz de cada nivel (A1 0,85; A2 y B1 1; B2 1,05; C1 1,1). El nivel elegido va en `ajustes` y cada sesión guarda el suyo.
 - `lecciones.rs`: el contenido va en el código. Cada ejercicio es `Repetir` o `Decir` (con todas las respuestas aceptadas; la primera es la modelo). Las falladas se guardan para el repaso salvo que el usuario desmarque la casilla; en las de repetir empieza desmarcada. Al añadir ejercicios, pasar las pruebas con `--include-ignored`: Kokoro dice cada respuesta y Parakeet la escucha (~1 min, las dos partes a la vez).
 - `textos.rs`: contenido de escuchar, leer y escribir. En los diálogos la voz 0 es siempre mujer y la 1 hombre, porque las preguntas los nombran. El texto del diálogo se enseña después del dictado. Al añadir contenido, pasar las pruebas con `--include-ignored`: comprueban que Kokoro conoce todas las palabras.
@@ -50,6 +51,7 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - Corregir una redacción desde la terminal: `terminal --redaccion < texto.txt`.
 - `datos/lexico-extra.txt` también corrige palabras que Kokoro dice mal: «live» sonaba «laiv».
 - `situaciones.rs`: cada situación indica en qué niveles se ofrece. Cada tema dura dos turnos (pregunta y seguimiento). La aplicación añade al mensaje del usuario una nota entre corchetes con el paso siguiente; no se muestra, no se guarda y no se corrige. Las notas viejas se conservan en la charla para no invalidar la caché del modelo. Pedir que repita no hace avanzar el guion (se detecta por palabras clave).
+- Nube: `agy` recuerda la charla, así que cada conversación usa un proceso nuevo, abierto por adelantado. Trabaja en `~/.local/share/ingles/agente` con un agente propio, sin herramientas y con los permisos denegados. Al cerrar borra del historial de `agy` solo su charla. Si falla, avisa y sigue Gemma hasta el final de esa charla; por eso Gemma se carga siempre. Las correcciones y redacciones las hace siempre Gemma.
 - `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, versión 6, se actualiza sola). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; la terminal no guarda nada sin esa variable.
 - Las correcciones van en grupos de 10 frases y el usuario desmarca las que no dijo así. Repaso de hasta 5: si acierta vuelven a los 3, 7, 14, 30 y 60 días; si falla, al día siguiente.
 - `llama-server` se lanza en un puerto libre y se cierra al salir; el sistema lo termina también si la app muere.
@@ -85,6 +87,13 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - Memoria: 7,7 GB residentes (2,6 GB propios y 5 GB del archivo, que el sistema puede liberar).
 
 **Conclusión:** sirve como profesor por defecto y también corrige bien en esta prueba, que es pequeña (20 frases sueltas y escritas). `agy` queda para revisiones más finas.
+
+**Nube frente a local dentro de la app** (2026-12-24, B1, las mismas 5 grabaciones, `--mudo`): mediana 1,81 s y peor 2,09 s en la nube; 2,23 s y 2,47 s en local. Son 5 turnos y depende de la red.
+
+- Con el agente propio, ~460 tokens de entrada en el primer turno en vez de ~8800. Sin él, `agy` lee `~/.config/ai/AGENTS.md` y llegó a contestar en español.
+- Calidad, leída a mano: la nube hace preguntas más ricas y ligadas a lo dicho. En C1 se alargaba (~70 palabras) y una vez se salió del papel; con el límite de 50 palabras, ~47 y 0 casos en 9 respuestas.
+- Cuota: 20 respuestas (una charla de A1 y una entrevista de C1) bajaron un 1 % la semanal y un 2 % la de cinco horas. El contador viene redondeado.
+- Corte simulado de `agy` a mitad de charla: Gemma contestó ese mismo turno.
 
 **Voz con Kokoro v1.0** (`sherpa-onnx` 2.0.4, `medir_kokoro`, voz af_heart):
 
@@ -184,7 +193,11 @@ Plan acordado con el usuario el 2026-12-24 (las fases 1 a 4 ya están: ventana, 
 1. Que el usuario use la ventana con su voz: cortes del micrófono, claridad y correcciones.
 2. Que haga las cuatro pruebas de nivel y diga si el resultado le parece justo; ajustar las preguntas con eso.
 3. Más material en el nivel que salga, sobre todo en B1 o más, donde hay menos.
-4. Pendientes menores: ampliar `datos/lexico-extra.txt`, `Profesor` con `agy` y medir su cuota.
+4. Pendientes menores: ampliar `datos/lexico-extra.txt` (faltan nombres como «Ana» o «Medellin»).
+
+## Condiciones de Antigravity (leídas el 2026-12-24)
+
+https://antigravity.google/terms, cláusula 6: permite el CLI oficial sin ventana («using the Antigravity CLI in headless mode»); prohíbe usar sus credenciales fuera de él y convertirlo en proxy de modelo para un agente externo. Cláusula 5: Google puede leer las conversaciones y usarlas para mejorar sus modelos, salvo que se desactive en los ajustes; algunos modelos de Anthropic exigen tenerlo activado.
 
 ## Sin confirmar
 
