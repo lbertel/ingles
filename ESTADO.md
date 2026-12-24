@@ -54,6 +54,18 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 
 **Voz a texto, prueba preliminar** (4 hilos, voces sintéticas de Kokoro; falta la voz real): ambos modelos transcriben todo bien, incluidos Kubernetes y GitHub. Para ~5 s de audio, Parakeet tarda 0,30 s y Moonshine 0,15 s.
 
+**Voz a texto con la voz del usuario** (2026-12-24, 10 frases leídas, webcam C270):
+
+| Modelo | Fallos según `medir_oido` | Leído a mano | Tiempo por frase |
+|---|---|---|---|
+| **Parakeet** | 28/83 | **7/75 palabras (9 %)** | 0,2-0,7 s |
+| Moonshine | 50/83 | 2 frases largas en blanco y varias mal | 0,1-0,2 s |
+
+- El recuento automático exagera: la frase 8 se cortó (0,9 s, no cuenta), la 2 se leyó dos veces, la 1 tiene voz extra al final y «8» equivale a «eight».
+- **Se elige Parakeet.** Moonshine sigue en disco solo hasta terminar el prototipo.
+- **Riesgo confirmado en parte:** en la frase 10 Parakeet escribió «doesn't» y Moonshine oyó «don't»: probablemente lo arregló. También «since five years» pasó a «science five years».
+- **Pista útil:** Parakeet da la confianza de cada fragmento (`ys_log_probs`). En los cambios dudosos bajó («doesn» 0,59; «used» 0,61), pero no en todos («it's», «science»). Idea: marcar lo que baje de ~0,8 y preguntar «¿dijiste X o Y?» en vez de corregir a ciegas. Son muy pocos datos para fijar el umbral.
+
 **Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
 
 ## Modelos de voz descargados
@@ -84,11 +96,10 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. **El usuario graba** las 10 frases: `cargo build --release && target/release/grabar` (los audios no van a git).
-2. Comparar con `target/release/medir_oido` y anotar aquí el resultado; borrar el modelo que pierda. Las frases 9 y 10 llevan errores a propósito: mirar si el modelo los respeta o los «arregla», porque de eso dependen las correcciones.
-3. Prototipo de terminal que una todo, y medir la espera total.
-4. Ampliar `datos/lexico-extra.txt` y tratar las palabras desconocidas.
-5. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
+1. Repetir la frase 8 (`target/release/grabar 8`), que quedó cortada; tiene los sonidos «th» y «v», difíciles para hispanohablantes.
+2. Prototipo de terminal que una todo, y medir la espera total.
+3. Ampliar `datos/lexico-extra.txt` y tratar las palabras desconocidas.
+4. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
 
 ## Sin confirmar
 

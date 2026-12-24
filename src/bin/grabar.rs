@@ -73,6 +73,10 @@ fn main() {
         pausa("   GRABANDO. Enter al terminar... ");
         drop(flujo);
         let m = m.lock().unwrap();
+        if m.len() < hz as usize {
+            println!("   demasiado corta, no se guarda. Repítela con: target/release/grabar {i}\n");
+            continue;
+        }
         let pico = m.iter().fold(0f32, |a, x| a.max(x.abs()));
         assert!(sherpa_onnx::write(&archivo.to_string_lossy(), &m, hz as i32), "no se pudo guardar");
         let aviso = if pico < 0.05 { "  <- muy bajo: acércate y repítela" } else if pico > 0.99 { "  <- saturado: aléjate y repítela" } else { "" };

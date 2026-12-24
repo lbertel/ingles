@@ -82,11 +82,15 @@ fn main() {
             let s = rec.create_stream();
             s.accept_waveform(w.sample_rate(), w.samples());
             rec.decode(&s);
-            let texto = s.get_result().map(|r| r.text).unwrap_or_default();
+            let r = s.get_result().expect("sin resultado");
+            let texto = r.text;
             let e = t.elapsed().as_secs_f32();
             seg += e;
             dur += w.num_samples() as f32 / w.sample_rate() as f32;
             let texto = texto.trim();
+            // Confianza por fragmento: las dudas pueden delatar un error que el modelo «arregló».
+            let dudas: Vec<String> = r.tokens.iter().zip(&r.ys_log_probs)
+                .filter(|(_, p)| p.exp() < 0.8).map(|(t, p)| format!("{t}={:.2}", p.exp())).collect();
             match frase {
                 Some(f) => {
                     let (a, b) = (palabras(f), palabras(texto));
@@ -95,6 +99,7 @@ fn main() {
                     total += a.len();
                     println!("{e:.2} s  {n} fallos  {texto}");
                     if n > 0 { println!("        leído:   {f}"); }
+                    if !dudas.is_empty() { println!("        dudas:   {}", dudas.join(" ")); }
                 }
                 None => println!("{e:.2} s  {texto}"),
             }
