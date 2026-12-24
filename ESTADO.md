@@ -24,7 +24,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Fase 4: 14 lecciones (`src/lecciones.rs`), 6 de A1 y 8 de A2: explicación en español, ejemplos con voz, 6 ejercicios hablados y charla para aplicarlo. **Falta que el usuario las haga con su voz y opine del contenido.** Ampliadas el 2026-12-24 a **35**: A1 9, A2 11, B1 6, B2 5 y C1 4 (`src/lecciones_mas.rs`).
 - [x] Las cuatro habilidades (pedido por el usuario el 2026-12-24), de A1 a C1 (`src/textos.rs`): **escuchar** (17 diálogos con dos voces, preguntas y dictado), **leer** (17 textos con vocabulario y preguntas) y **escribir** (13 tareas que corrige Gemma). Hablar son las conversaciones y las lecciones. **Falta que el usuario las pruebe.**
 - [x] Fase 5: prueba de nivel orientativa por habilidad (`src/prueba.rs`, 100 preguntas) y sección «Progreso». Comprobada con pruebas automáticas y un recorrido real con micrófono (una pregunta). **Falta que el usuario la haga; el nivel que da no se ha contrastado con ningún examen.**
-- [x] Profesor a elegir en «Conversar» (pedido por el usuario el 2026-12-24): **en este PC** (Gemma, por defecto) o **en la nube** (`agy`, claude-sonnet-5-5-low). Probado con grabaciones y texto escrito; la ventana, con pruebas y capturas. **Falta que el usuario lo use con su voz.**
+- [x] Profesor a elegir en «Conversar» (pedido por el usuario el 2026-12-24): **en este PC** (Gemma, por defecto) o **en la nube** (`agy`, claude-sonnet-5-5-low). Probado con grabaciones y texto escrito; la ventana, con pruebas y capturas. El usuario lo probó el 2026-12-24: **nota la diferencia; la nube es más propositiva y la conversación, más fluida.**
 
 ## La aplicación
 
