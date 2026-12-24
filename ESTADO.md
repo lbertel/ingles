@@ -10,6 +10,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 
 - [x] Carpeta, reglas, especificación en borrador y pruebas.
 - [x] Instalado `llama-cpp` 1.2.0 con pacman (trae `ggml`).
+- [x] Gemma 4 E4B descargado, verificado y medido.
 - [x] `agy` con sesión iniciada; medido como profesor.
 
 ## Mediciones (reales)
@@ -27,9 +28,18 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 
 **opencode Go**: 4-7 s por turno arrancando el proceso cada vez. Su plan está pensado para agentes de programación; queda como reserva.
 
-## En curso
+**Modelo local, Gemma 4 E4B QAT Q4_0** (`llama-server`, 6 hilos, contexto 8192):
 
-- [ ] Modelo local: `google/gemma-4-E4B-it-qat-q4_0-gguf`, archivo `gemma-4-E4B_q4_0-it.gguf` (5,15 GB, Apache 2.0), en `~/.local/share/ingles/modelos`. Si solo está el `.parte`, reanudar:
+- Turnos 2 a 4: 1er texto 0,5-0,6 s; primera frase completa 1,1-1,8 s; ~10 tokens/s generando.
+- Primer turno: 27 s con el modelo sin leer del disco; 0,69 s si ya está en la caché de memoria. Precargarlo al abrir la app.
+- Gramática: 14/15 según el programa, 15/15 leído a mano (la restante era una alternativa válida); 0/5 frases correctas alteradas; 20,3 s.
+- Memoria: 7,7 GB residentes (2,6 GB propios y 5 GB del archivo, que el sistema puede liberar).
+
+**Conclusión:** sirve como profesor por defecto y también corrige bien en esta prueba, que es pequeña (20 frases sueltas y escritas). `agy` queda para revisiones más finas.
+
+## Modelo local: volver a descargarlo
+
+Ya está descargado y verificado en `~/.local/share/ingles/modelos` (`google/gemma-4-E4B-it-qat-q4_0-gguf`, 5,15 GB, Apache 2.0).
 
 ```sh
 cd ~/.local/share/ingles/modelos
@@ -50,9 +60,8 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Medir el modelo local y anotar aquí el resultado.
-2. Prototipo de terminal. Antes, proponer al usuario los modelos de voz con tamaño y dependencias. Candidatos: Moonshine, Parakeet o `whisper-cpp` (en los repos) para entender; Kokoro 82M para hablar. Medir con la voz del usuario: no hay datos publicados con acento no nativo.
-3. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
+1. Prototipo de terminal. Antes, proponer al usuario los modelos de voz con tamaño y dependencias. Candidatos: Moonshine, Parakeet o `whisper-cpp` (en los repos) para entender; Kokoro 82M para hablar. Medir con la voz del usuario: no hay datos publicados con acento no nativo.
+2. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
 
 ## Sin confirmar
 

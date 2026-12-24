@@ -31,7 +31,7 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 
 | Pieza | Opción | Estado |
 |---|---|---|
-| Conversación | Gemma 4 E4B con `llama-server` (llama.cpp) | En prueba |
+| Conversación | Gemma 4 E4B con `llama-server` (llama.cpp) | Medido: válido |
 | Revisión al terminar | `agy` (Antigravity) | Latencia medida |
 | Voz a texto | Moonshine, Parakeet o whisper.cpp | Por probar con la voz del usuario |
 | Texto a voz | Kokoro 82M | Por probar |
@@ -45,7 +45,7 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 
 ## Orden de trabajo
 
-1. Medir el modelo local: velocidad y calidad de las correcciones frente a `agy`.
+1. ~~Medir el modelo local frente a `agy`~~ (hecho el 2026-12-24, ver `ESTADO.md`).
 2. Prototipo de terminal: micrófono, texto, respuesta y voz. Medir acento y espera total.
 3. Completar esta especificación con lo aprendido.
 4. Núcleo: sesiones, errores y repaso espaciado (SQLite).
