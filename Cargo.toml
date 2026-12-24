@@ -9,6 +9,10 @@ default-run = "ingles"
 sherpa-onnx = "2.0.4"
 # Micrófono y altavoz por ALSA (pipewire-alsa).
 cpal = "0.18.2"
+# Solo Wayland y OpenGL: no activar los features por defecto (traen X11).
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland"] }
+# Portapapeles de Wayland. No usar el feature `clipboard` de eframe: trae arboard y X11.
+egui-winit = { version = "0.38.1", default-features = false, features = ["smithay-clipboard"] }
 # Hablar con llama-server en 127.0.0.1; sin TLS porque no sale del PC.
 ureq = { version = "3.6", default-features = false }
 serde_json = "1"

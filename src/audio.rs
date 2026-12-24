@@ -6,9 +6,19 @@ use cpal::{
 };
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::Relaxed}},
     time::{Duration, Instant},
 };
+
+/// Volumen del micrófono (pico de 0 a 1), para que la ventana lo dibuje.
+#[derive(Clone, Default)]
+pub struct Nivel(Arc<AtomicU32>);
+
+impl Nivel {
+    pub fn leer(&self) -> f32 {
+        f32::from_bits(self.0.load(Relaxed))
+    }
+}
 
 #[derive(Default)]
 struct Cinta {
@@ -26,7 +36,7 @@ pub struct Microfono {
 }
 
 impl Microfono {
-    pub fn abrir() -> Res<Self> {
+    pub fn abrir(nivel: Nivel) -> Res<Self> {
         let mic = cpal::default_host().default_input_device().ok_or("no hay micrófono")?;
         let conf = mic.default_input_config()?;
         let (hz, canales) = (conf.sample_rate(), conf.channels() as usize);
@@ -36,7 +46,10 @@ impl Microfono {
         let guardar = move |nuevas: &mut dyn Iterator<Item = f32>| {
             let mut c = c.lock().unwrap();
             c.viva = true;
+            let antes = c.muestras.len();
             c.muestras.extend(nuevas);
+            let pico = c.muestras[antes..].iter().fold(0f32, |a, x| a.max(x.abs()));
+            nivel.0.store(pico.to_bits(), Relaxed);
             if !c.grabando && c.muestras.len() > previo {
                 let sobra = c.muestras.len() - previo;
                 c.muestras.drain(..sobra);

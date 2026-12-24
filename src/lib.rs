@@ -1,6 +1,8 @@
 //! Piezas de la conversación por voz.
 pub mod audio;
 pub mod datos;
+pub mod gui;
+pub mod nucleo;
 pub mod profesor;
 pub mod situaciones;
 pub mod texto;

@@ -7,6 +7,7 @@ pub struct Situacion {
     /// Se guarda en la base de datos: no cambiarla.
     pub clave: &'static str,
     pub nombre: &'static str,
+    pub descripcion: &'static str,
     /// Quién es el profesor.
     papel: &'static str,
     /// Un tema cada dos turnos: el primero lo abre y el segundo pregunta algo más sobre él.
@@ -24,12 +25,14 @@ pub const SITUACIONES: [Situacion; 6] = [
     Situacion {
         clave: "libre",
         nombre: "Charla libre",
+        descripcion: "Habla de lo que quieras: trabajo, familia, planes.",
         papel: "You are a friendly American coworker who likes to chat about work and daily life.",
         temas: &[],
     },
     Situacion {
         clave: "presentarse",
         nombre: "Presentarte",
+        descripcion: "Quién eres, tu trabajo, tu día y tu tiempo libre.",
         papel: "You are a friendly American coworker. It is the learner's first day in your team.",
         temas: &[
             "their name and where they are from",
@@ -41,6 +44,7 @@ pub const SITUACIONES: [Situacion; 6] = [
     Situacion {
         clave: "experiencia",
         nombre: "Contar tu experiencia",
+        descripcion: "Primera llamada con una persona de selección.",
         papel: "You are a friendly American recruiter on a first call with a candidate.",
         temas: &[
             "their current or last job",
@@ -53,6 +57,7 @@ pub const SITUACIONES: [Situacion; 6] = [
     Situacion {
         clave: "problema",
         nombre: "Explicar un problema técnico",
+        descripcion: "Qué pasó, por qué, y cómo lo arreglaste.",
         papel: "You are a friendly American team lead. The learner is telling you about a technical \
 problem at work.",
         temas: &[
@@ -66,6 +71,7 @@ problem at work.",
     Situacion {
         clave: "reunion",
         nombre: "Reunión de equipo",
+        descripcion: "Qué hiciste, qué harás y qué te frena.",
         papel: "You are a friendly American team lead in a short daily meeting with the learner.",
         temas: &[
             "what they did yesterday",
@@ -78,6 +84,7 @@ problem at work.",
     Situacion {
         clave: "entrevista",
         nombre: "Entrevista completa",
+        descripcion: "De presentarte a hacer tus propias preguntas.",
         papel: "You are a friendly but professional American job interviewer.",
         temas: &[
             "a short introduction about themselves",
@@ -122,9 +129,14 @@ impl Situacion {
         }
     }
 
+    /// Turnos del guion; 0 si no tiene fin.
+    pub fn turnos(&self) -> usize {
+        self.temas.len() * 2
+    }
+
     /// Qué indicar al profesor tras lo que dice el usuario en su turno `n`, contando desde 1.
     pub fn paso(&self, n: usize) -> Paso {
-        let total = self.temas.len() * 2;
+        let total = self.turnos();
         if self.temas.is_empty() || n > total { return Paso::Nada; }
         if n == total {
             return Paso::Despedida("[This is the end. If the learner asked you something, answer it first in one sentence. Then thank them and say goodbye. Do not ask a question.]".into());

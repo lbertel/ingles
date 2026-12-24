@@ -59,6 +59,32 @@ pub fn frases(texto: &str) -> Vec<String> {
     v
 }
 
+/// Las palabras de `b`, cada una con `true` si no estaba en `a` (subsecuencia común más larga).
+pub fn cambios<'a>(a: &str, b: &'a str) -> Vec<(&'a str, bool)> {
+    let limpia = |p: &str| p.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().replace('’', "'");
+    let (x, y): (Vec<_>, Vec<_>) = (a.split_whitespace().map(limpia).collect(), b.split_whitespace().collect());
+    let z: Vec<_> = y.iter().map(|p| limpia(p)).collect();
+    let mut t = vec![vec![0u16; y.len() + 1]; x.len() + 1];
+    for i in (0..x.len()).rev() {
+        for j in (0..y.len()).rev() {
+            t[i][j] = if x[i] == z[j] { t[i + 1][j + 1] + 1 } else { t[i + 1][j].max(t[i][j + 1]) };
+        }
+    }
+    let (mut i, mut j, mut v) = (0, 0, Vec::new());
+    while j < y.len() {
+        if i < x.len() && x[i] == z[j] {
+            v.push((y[j], false));
+            (i, j) = (i + 1, j + 1);
+        } else if i < x.len() && t[i + 1][j] >= t[i][j + 1] {
+            i += 1;
+        } else {
+            v.push((y[j], true));
+            j += 1;
+        }
+    }
+    v
+}
+
 /// Las palabras sin mayúsculas ni signos, con contracciones abiertas y números en letra:
 /// dos frases que solo difieren en eso son la misma.
 pub fn comparable(texto: &str) -> Vec<String> {
@@ -220,6 +246,15 @@ mod pruebas {
         for (t, corta) in [("Very good.", true), ("Really?", true), ("Hi Mrs.", false), ("It is 3.", false), ("I use e.", false)] {
             assert_eq!(sacar_frase(&mut t.to_owned()).is_some(), corta, "{t}");
         }
+    }
+
+    #[test]
+    fn diferencias() {
+        let nuevas = |a: &str, b: &str| cambios(a, b).into_iter().filter(|p| p.1).map(|p| p.0.to_owned()).collect::<Vec<_>>();
+        assert_eq!(nuevas("I has two brothers.", "I have two brothers."), ["have"]);
+        assert_eq!(nuevas("I work here five years", "I have worked here for five years."), ["have", "worked", "for"]);
+        assert_eq!(nuevas("She likes the the dog", "She likes the dog"), [""; 0]);
+        assert_eq!(nuevas("a b c", "c a b"), ["c"]);
     }
 
     #[test]

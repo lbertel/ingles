@@ -1,11 +1,12 @@
 //! Sesiones, errores y repaso espaciado en SQLite. Nunca se guarda audio.
 use crate::Res;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{cell::Cell, path::Path};
 
 /// Días hasta el repaso siguiente según los aciertos seguidos.
 const DIAS: [i64; 6] = [1, 3, 7, 14, 30, 60];
 
+#[derive(Clone)]
 pub struct Error {
     pub id: i64,
     pub dicho: String,
@@ -28,7 +29,7 @@ impl Datos {
     fn preparar(db: Connection) -> Res<Self> {
         db.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = db.pragma_query_value(None, "user_version", |f| f.get(0))?;
-        if version > 2 { return Err(format!("la base de datos es de una versión más nueva ({version})").into()); }
+        if version > 3 { return Err(format!("la base de datos es de una versión más nueva ({version})").into()); }
         if version < 1 {
             db.execute_batch(
                 "BEGIN;
@@ -61,7 +62,35 @@ impl Datos {
                 COMMIT;",
             )?;
         }
+        if version < 3 {
+            db.execute_batch(
+                "BEGIN;
+                CREATE TABLE ajustes(clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+                PRAGMA user_version = 3;
+                COMMIT;",
+            )?;
+        }
         Ok(Self { db, sesion: Cell::new(None) })
+    }
+
+    /// Lo que se guarde a partir de ahora será de otra sesión.
+    pub fn nueva_sesion(&self) {
+        self.sesion.set(None);
+    }
+
+    /// Preferencias del usuario.
+    pub fn ajuste(&self, clave: &str) -> Res<Option<String>> {
+        Ok(self.db.query_row("SELECT valor FROM ajustes WHERE clave = ?", [clave], |f| f.get(0)).optional()?)
+    }
+
+    pub fn cambiar_ajuste(&self, clave: &str, valor: &str) -> Res<()> {
+        self.db.execute("INSERT OR REPLACE INTO ajustes(clave, valor) VALUES (?, ?)", [clave, valor])?;
+        Ok(())
+    }
+
+    /// Cuántas frases toca repasar hoy.
+    pub fn cuantos_pendientes(&self) -> Res<i64> {
+        Ok(self.db.query_row("SELECT count(*) FROM errores WHERE toca <= date('now','localtime')", [], |f| f.get(0))?)
     }
 
     pub fn guardar_turno(&self, situacion: &str, usuario: &str, profesor: &str) -> Res<()> {
@@ -147,6 +176,15 @@ mod pruebas {
         assert_eq!((p.len(), p[0].aciertos, &*p[0].dicho), (1, 0, "I haves a dog"));
         d.borrar_error(p[0].id).unwrap();
         assert!(d.pendientes(5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn ajustes() {
+        let d = Datos::preparar(Connection::open_in_memory().unwrap()).unwrap();
+        assert_eq!(d.ajuste("voz").unwrap(), None);
+        d.cambiar_ajuste("voz", "a").unwrap();
+        d.cambiar_ajuste("voz", "b").unwrap();
+        assert_eq!(d.ajuste("voz").unwrap().as_deref(), Some("b"));
     }
 
     #[test]

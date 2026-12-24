@@ -10,7 +10,7 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 
 ## Conversación por voz
 
-1. El usuario habla (pulsar una tecla para hablar, en la primera versión).
+1. El usuario habla: pulsa el botón del micrófono (o la barra espaciadora) para empezar y otra vez para terminar.
 2. Voz a texto en local.
 3. El modelo responde con frases cortas adaptadas al nivel, y termina con una pregunta.
 4. Texto a voz en local, empezando por la primera frase sin esperar al resto.
@@ -37,7 +37,7 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 | Revisión al terminar | `agy` (Antigravity) | Latencia medida |
 | Voz a texto | Parakeet TDT 0.6B v2 int8 con `sherpa-onnx` | Medido con el usuario: válido, con reservas (ver `ESTADO.md`) |
 | Texto a voz | Kokoro v1.0 completo con `sherpa-onnx`, 4 hilos | Medido: válido |
-| Interfaz | egui | Después del prototipo |
+| Interfaz | egui | Primera versión el 2026-12-24 |
 
 El profesor debe ser intercambiable (un trait): local por defecto, `agy` como alternativa.
 
@@ -51,5 +51,7 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 2. Prototipo de terminal: micrófono, texto, respuesta y voz (hecho, medido y aprobado por el usuario el 2026-12-24).
 3. Completar esta especificación con lo aprendido.
 4. Núcleo: sesiones, errores y repaso espaciado con SQLite (primera versión el 2026-12-24).
-5. Interfaz egui.
-6. Lecciones y prueba de nivel.
+5. Interfaz egui (primera versión el 2026-12-24).
+6. Niveles de A1 a C1.
+7. Lecciones por nivel, empezando por A1 y A2.
+8. Prueba de nivel y progreso.

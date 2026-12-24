@@ -19,22 +19,36 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Prototipo de terminal (`src/main.rs`): micrófono, Parakeet, Gemma, Kokoro y correcciones al salir. El usuario lo probó el 2026-12-24: **rapidez y nivel de inglés adecuados.**
 - [x] Sesiones, errores y repaso espaciado en SQLite (`src/datos.rs`), probado con datos simulados; **falta que el usuario use el repaso con su voz.**
 - [x] Seis situaciones con guion (`src/situaciones.rs`), probadas con texto escrito: entrevista completa (16 turnos), presentarse y reunión. Sin probar: experiencia y problema técnico. **Falta que el usuario las use con su voz.**
+- [x] Ventana con egui (`src/gui/`): inicio, conversación, correcciones y repaso (fases 1 y 2 del plan). Probada con teclado simulado, capturas y un recorrido real con micrófono en silencio. **Falta que el usuario la use con su voz.**
 
-## Prototipo
+## La aplicación
 
 ```sh
 cargo build --release
-target/release/ingles                                   # conversar
-target/release/ingles --mudo --wav a.wav b.wav          # medir con grabaciones, sin sonido
+target/release/ingles                                   # la ventana
+./instalar.sh                                           # añadirla a fuzzel (solo toca ~/.local; sin ejecutar aún)
+target/release/terminal --mudo --wav a.wav b.wav        # medir con grabaciones, sin sonido ni ventana
+target/release/terminal --mudo --situacion reunion < frases.txt
+cargo test --release                                    # con modelos de voz: -- --include-ignored
+cargo run --release --example recorrido                 # prueba real de la ventana con el micrófono
+cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pantalla con datos ficticios
 ```
 
-- `audio.rs` (micrófono y altavoz abiertos toda la sesión), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (cortar frases y volver pronunciable el texto), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
-- `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, `rusqlite` sin `bundled`). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; `--wav` no guarda nada.
+- `nucleo.rs`: toda la sesión en su hilo; recibe `Orden` y emite `Evento`. La ventana y la terminal solo hablan con él y nunca esperan a los modelos.
+- `gui/`: `mod.rs` (pantallas), `tema.rs` (tamaños, contraste mínimo 4,5) y `paleta.rs` (tema del escritorio, de `ajedrez`).
+- `audio.rs` (el micrófono se abre al conversar o repasar y se suelta al terminar), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (frases, comparación y pronunciación), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
 - `situaciones.rs`: cada tema dura dos turnos (pregunta y seguimiento). La aplicación añade al mensaje del usuario una nota entre corchetes con el paso siguiente; no se muestra, no se guarda y no se corrige. Las notas viejas se conservan en la charla para no invalidar la caché del modelo. Pedir que repita no hace avanzar el guion (se detecta por palabras clave).
-- La base está en la versión 2 (`sesiones.situacion`); se actualiza sola desde la 1.
-- Al salir se corrige frase a frase, en grupos de 10, y el usuario guarda o descarta cada corrección (puede ser un fallo de la transcripción). Al empezar se repasan hasta 5: si acierta vuelven a los 3, 7, 14, 30 y 60 días; si falla, al día siguiente.
-- Pruebas: `cargo test --release`; con los modelos de voz, `cargo test --release -- --include-ignored`.
-- Lanza `llama-server` en un puerto libre y lo cierra al salir; el sistema lo termina también si la app muere.
+- `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, versión 3, se actualiza sola). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; la terminal no guarda nada sin esa variable.
+- Las correcciones van en grupos de 10 frases y el usuario desmarca las que no dijo así. Repaso de hasta 5: si acierta vuelven a los 3, 7, 14, 30 y 60 días; si falla, al día siguiente.
+- `llama-server` se lanza en un puerto libre y se cierra al salir; el sistema lo termina también si la app muere.
+
+### Decisiones de diseño (UX)
+
+- Una acción principal por pantalla. El estado se dice siempre con texto, no solo con color; los errores van tachados y lo correcto subrayado.
+- Micrófono: pulsar para empezar y pulsar para terminar, o la barra espaciadora; Escape cancela. Mientras graba, un anillo crece con la voz.
+- Se puede elegir situación mientras cargan los modelos.
+- Si el profesor falla, lo dicho vuelve al cuadro de texto para reenviarlo.
+- Quitar una frase del repaso pide confirmación.
 
 ## Mediciones (reales)
 
@@ -132,11 +146,13 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Que el usuario use las situaciones, el guardado y el repaso un par de días. Después: prueba de nivel e interfaz egui.
-2. Preguntar si el micrófono corta el principio o el final de las frases (no lo ha comentado).
-3. Ampliar `datos/lexico-extra.txt` con lo que avise el prototipo.
-4. Implementar `Profesor` con `agy`.
-5. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
+Plan acordado con el usuario el 2026-12-24 (las fases 1 y 2, ventana y repaso, ya están):
+
+1. Que el usuario use la ventana con su voz: cortes del micrófono, claridad y correcciones.
+2. **Fase 3, niveles A1 a C1** (el MCER no tiene A3): selector guardado en `ajustes`; vocabulario, longitud, velocidad de la voz y situaciones por nivel. Hoy el profesor está fijo en A2. Medir si Gemma los respeta; en B2 y C1 puede quedarse corto y la alternativa es `agy`.
+3. **Fase 4, lecciones** con objetivos «puedo…», empezando por A1 (repaso breve) y A2.
+4. **Fase 5, prueba de nivel** orientativa y progreso.
+5. Pendientes menores: ampliar `datos/lexico-extra.txt`, `Profesor` con `agy` y medir su cuota.
 
 ## Sin confirmar
 

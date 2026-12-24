@@ -1,0 +1,91 @@
+//! Recorre las pantallas con datos ficticios y guarda una imagen de cada una (formato PPM).
+//! Uso: cargo run --release --example capturas <carpeta> [zoom]
+//! No carga modelos ni toca los datos del usuario.
+use eframe::egui;
+use ingles::{datos::Datos, gui::App, nucleo::{Estado::*, Evento, Evento::*}, situaciones::SITUACIONES};
+use std::{path::PathBuf, sync::mpsc::channel, time::{Duration, Instant}};
+
+type Escena = (&'static str, fn(&mut App));
+
+fn tu(t: &str) -> Evento {
+    Tu(t.into(), Vec::new())
+}
+
+fn varios(a: &mut App, e: impl IntoIterator<Item = Evento>) {
+    e.into_iter().for_each(|e| a.recibir(e));
+}
+
+const ESCENAS: [Escena; 11] = [
+    ("01-inicio-cargando", |_| {}),
+    ("02-inicio", |a| a.recibir(Listo(2.0))),
+    ("03-charla-empezando", |a| a.conversar(&SITUACIONES[1])),
+    ("04-charla", |a| varios(a, [
+        Conversacion, Estado(Pensando), Trozo("Hi there! Nice to meet you. What is your name?".into()), FinRespuesta, Estado(Hablando),
+        tu("Hello, my name is Luis and I am from Colombia."), Progreso(1),
+        Trozo("Nice to meet you, Luis. What city are you from? Tell me one thing that you really like about it.".into()), FinRespuesta,
+        Estado(Libre),
+    ])),
+    ("05-grabando", |a| a.recibir(Estado(Grabando))),
+    ("06-pensando", |a| varios(a, [Estado(Transcribiendo), tu("I am from Medellin and I like the weather because is always good."), Estado(Pensando)])),
+    ("07-aviso", |a| varios(a, [Estado(Libre), Aviso("No te entendí. Acércate al micrófono y repite.".into()), Progreso(8)])),
+    ("08-corrigiendo", |a| { a.terminar(); a.recibir(Revisando(6)); }),
+    ("09-correcciones", |a| varios(a, [
+        Correccion { dicho: "I like the weather because is always good.".into(), correcto: "I like the weather because it is always good.".into() },
+        Correccion { dicho: "I has two brothers.".into(), correcto: "I have two brothers.".into() },
+        FinCorrecciones { sin_revisar: 0 },
+    ])),
+    ("10-repaso", |a| { a.recibir(Estado(Libre)); a.repasar(); }),
+    ("11-repaso-fallo", |a| a.recibir(tu("I work with computers since five years"))),
+];
+
+struct Fotos {
+    app: App,
+    carpeta: PathBuf,
+    i: usize,
+    desde: Instant,
+    pedida: bool,
+}
+
+impl eframe::App for Fotos {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        self.app.dibujar(ui);
+        let ctx = ui.ctx().clone();
+        ctx.request_repaint();
+        let t = self.desde.elapsed();
+        if t > Duration::from_millis(350) && !self.pedida {
+            self.pedida = true;
+            let ruta = self.carpeta.join(format!("{}.ppm", ESCENAS[self.i].0));
+            ctx.request_screenshot(move |img| {
+                let mut v = format!("P6 {} {} 255\n", img.resolution()[0], img.resolution()[1]).into_bytes();
+                v.extend(img.pixels().iter().flat_map(|p| [p.r(), p.g(), p.b()]));
+                std::fs::write(ruta, v).expect("no se pudo guardar la captura");
+            });
+        } else if t > Duration::from_millis(600) {
+            if self.i + 1 == ESCENAS.len() { return ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+            self.i += 1;
+            ESCENAS[self.i].1(&mut self.app);
+            (self.desde, self.pedida) = (Instant::now(), false);
+        }
+    }
+}
+
+fn main() -> eframe::Result {
+    let carpeta = PathBuf::from(std::env::args().nth(1).expect("indica una carpeta"));
+    let zoom: f32 = std::env::args().nth(2).map_or(1.0, |z| z.parse().expect("zoom"));
+    std::fs::create_dir_all(&carpeta).unwrap();
+    let base = carpeta.join("ficticia.db");
+    let _ = std::fs::remove_file(&base);
+    let datos = Datos::abrir(&base).unwrap();
+    datos.guardar_error("I work with computers since five years.", "I have worked with computers for five years.").unwrap();
+    datos.guardar_error("She don't like it.", "She doesn't like it.").unwrap();
+    datos.guardar_turno("presentarse", "Hi", "Hello").unwrap();
+    let opciones = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_app_id("ingles-capturas").with_inner_size([900.0, 780.0]),
+        ..Default::default()
+    };
+    eframe::run_native("Capturas", opciones, Box::new(move |cc| {
+        cc.egui_ctx.set_zoom_factor(zoom);
+        let app = App::nueva(&cc.egui_ctx, None, channel().1, Some(datos));
+        Ok(Box::new(Fotos { app, carpeta, i: 0, desde: Instant::now(), pedida: false }))
+    }))
+}
