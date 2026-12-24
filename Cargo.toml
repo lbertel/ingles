@@ -2,12 +2,18 @@
 name = "ingles"
 version = "0.1.0"
 edition = "2024"
+default-run = "ingles"
 
 [dependencies]
 # Voz en local. Al compilar descarga de GitHub sus librerías estáticas.
 sherpa-onnx = "2.0.4"
 # Micrófono y altavoz por ALSA (pipewire-alsa).
 cpal = "0.18.2"
+# Hablar con llama-server en 127.0.0.1; sin TLS porque no sale del PC.
+ureq = { version = "3.6", default-features = false }
+serde_json = "1"
+# Para que llama-server muera si la app muere.
+libc = "0.2"
 
 [profile.release]
 lto = "thin"

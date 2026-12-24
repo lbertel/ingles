@@ -16,7 +16,18 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Grabador (`grabar`) y comparador de transcripción (`medir_oido`); las 10 frases del usuario, grabadas.
 - [x] Parakeet elegido como transcriptor con la voz del usuario.
 
-Aún no hay aplicación: solo programas de medición en `src/bin` y pruebas en `pruebas/`.
+- [x] Prototipo de terminal (`src/main.rs`): micrófono, Parakeet, Gemma, Kokoro y correcciones al salir. **Falta que el usuario converse con él.**
+
+## Prototipo
+
+```sh
+cargo build --release
+target/release/ingles                                   # conversar
+target/release/ingles --mudo --wav a.wav b.wav          # medir con grabaciones, sin sonido
+```
+
+- `audio.rs` (micrófono y altavoz abiertos toda la sesión), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (cortar frases y volver pronunciable el texto), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
+- Lanza `llama-server` en un puerto libre y lo cierra al salir; el sistema lo termina también si la app muere.
 
 ## Mediciones (reales)
 
@@ -72,6 +83,14 @@ Aún no hay aplicación: solo programas de medición en `src/bin` y pruebas en `
 - **Riesgo confirmado en parte:** en la frase 10 Parakeet escribió «doesn't» y Moonshine oyó «don't»: probablemente lo arregló. También «since five years» pasó a «science five years».
 - **Pista útil:** Parakeet da la confianza de cada fragmento (`ys_log_probs`). En los cambios dudosos bajó («doesn» 0,59; «used» 0,61), pero no en todos («it's», «science»). Idea: marcar lo que baje de ~0,8 y preguntar «¿dijiste X o Y?» en vez de corregir a ciegas. Son muy pocos datos para fijar el umbral.
 
+**Prototipo completo** (2026-12-24, `--mudo` con grabaciones del usuario, 5 turnos):
+
+- Desde que se pulsa Enter hasta que se oye: **mediana 1,93 s, peor 2,19 s**. Transcripción 0,2-0,45 s; primera frase de Gemma a los 0,9-1,4 s; Kokoro añade 0,6-0,8 s. No incluye lo que se tarda en pulsar Enter ni la latencia del DAC. Son pocos turnos.
+- Cambiar los hilos (Gemma 4-6, Kokoro 2-6; 4 turnos cada uno) no dio diferencias claras: medianas de 2,08 a 2,26 s. Se quedan 6 y 4.
+- Arranque: 2-4 s con los modelos en la caché de memoria; en frío, sin medir. Memoria máxima: 7,8 GB `llama-server` y 1,7 GB la app.
+- Kokoro tampoco conoce «what's», los posesivos ni los números: `texto.rs` los reescribe, deletrea las siglas y avisa en pantalla de lo que no se podrá decir.
+- Fallo visto: a «She doesn't like the meeting…», fuera de contexto, el profesor pidió repetir. Y las correcciones a veces cambian lo mal transcrito, no lo mal dicho («computer science five years»).
+
 **Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
 
 ## Modelos de voz descargados
@@ -102,9 +121,11 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Prototipo de terminal que una todo, y medir la espera total.
-2. Ampliar `datos/lexico-extra.txt` y tratar las palabras desconocidas.
-3. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
+1. Que el usuario converse 5-10 minutos: naturalidad, nivel, voces, cortes del micrófono y espera percibida.
+2. Si la espera molesta: transcribir mientras el usuario habla (ahorraría como mucho 0,2-0,45 s; estimado).
+3. Ampliar `datos/lexico-extra.txt` con lo que avise el prototipo.
+4. Implementar `Profesor` con `agy`.
+5. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).
 
 ## Sin confirmar
 

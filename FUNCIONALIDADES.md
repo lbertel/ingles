@@ -47,7 +47,7 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 ## Orden de trabajo
 
 1. ~~Medir el modelo local frente a `agy`~~ (hecho el 2026-12-24, ver `ESTADO.md`).
-2. Prototipo de terminal: micrófono, texto, respuesta y voz. Medir acento y espera total.
+2. Prototipo de terminal: micrófono, texto, respuesta y voz (hecho y medido el 2026-12-24; falta probarlo conversando).
 3. Completar esta especificación con lo aprendido.
 4. Núcleo: sesiones, errores y repaso espaciado (SQLite).
 5. Interfaz egui.

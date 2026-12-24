@@ -1,3 +1,6 @@
 kubernetes k ˌ u b ə ɹ n ˈ ɛ T i z
 postgresql p ˈ O s t ɡ ɹ ˌ ɛ s k j ˌ u ˈ ɛ l
 github ɡ ˈ ɪ t h ˌ ʌ b
+backend b ˈ æ k ˌ ɛ n d
+frontend f ɹ ˈ ʌ n t ˌ ɛ n d
+luis l u ˈ i s
