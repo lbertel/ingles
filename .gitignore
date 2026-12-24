@@ -1,0 +1,8 @@
+/target
+*.db
+*.db-journal
+*.gguf
+*.onnx
+*.wav
+__pycache__/
+/pruebas/resultados/

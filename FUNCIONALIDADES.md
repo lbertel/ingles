@@ -1,0 +1,53 @@
+# Funcionalidades
+
+Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el usuario.
+
+## Usuario y objetivo
+
+- Hispanohablante; se sitúa por encima de A1, con algo de A2.
+- Objetivo principal: hablar con fluidez, para **trabajo y entrevistas**.
+- Acento americano.
+
+## Conversación por voz
+
+1. El usuario habla (pulsar una tecla para hablar, en la primera versión).
+2. Voz a texto en local.
+3. El modelo responde con frases cortas adaptadas al nivel, y termina con una pregunta.
+4. Texto a voz en local, empezando por la primera frase sin esperar al resto.
+
+- Situaciones: presentarse, contar la experiencia, explicar un problema técnico, reuniones, entrevista completa.
+- No corregir en cada frase: las correcciones se muestran al terminar, para no cortar la fluidez.
+- Meta de espera (propuesta): menos de 2 s desde que el usuario calla hasta que se oye la respuesta.
+
+## Aprendizaje (propuesta)
+
+- **Prueba inicial** corta para situarse entre A1 y A2. Primera meta: un A2 sólido.
+- **Objetivos por nivel** del tipo «puedo…», de A1 a C1.
+- **Gramática y vocabulario**: ejercicios y repaso espaciado creados a partir de los errores del propio usuario.
+- **Progreso**: palabras por minuto, pausas y errores repetidos.
+- **Listas de palabras por nivel**: CEFR-J (https://github.com/openlanguageprofiles/olp-en-cefrj). Falta comprobar su licencia.
+
+## Arquitectura
+
+| Pieza | Opción | Estado |
+|---|---|---|
+| Conversación | Gemma 4 E4B con `llama-server` (llama.cpp) | En prueba |
+| Revisión al terminar | `agy` (Antigravity) | Latencia medida |
+| Voz a texto | Moonshine, Parakeet o whisper.cpp | Por probar con la voz del usuario |
+| Texto a voz | Kokoro 82M | Por probar |
+| Interfaz | egui | Después del prototipo |
+
+El profesor debe ser intercambiable (un trait): local por defecto, `agy` como alternativa.
+
+## Fuera de la primera versión
+
+- Evaluar la pronunciación por fonemas: el transcriptor tiende a «arreglar» lo mal dicho.
+
+## Orden de trabajo
+
+1. Medir el modelo local: velocidad y calidad de las correcciones frente a `agy`.
+2. Prototipo de terminal: micrófono, texto, respuesta y voz. Medir acento y espera total.
+3. Completar esta especificación con lo aprendido.
+4. Núcleo: sesiones, errores y repaso espaciado (SQLite).
+5. Interfaz egui.
+6. Lecciones y prueba de nivel.
