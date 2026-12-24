@@ -50,6 +50,12 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - **Kokoro se salta sin avisar al usuario las palabras que no están en su léxico** (Kubernetes, GitHub, API, AWS, backend, Luis…). `sherpa-onnx` 2 ya no usa espeak-ng (así que tampoco su licencia GPL). Solución probada: `datos/lexico-extra.txt`, una palabra por línea con los fonemas de `tokens.txt`. La app debe detectar las palabras desconocidas antes de hablar y, como mínimo, deletrear las siglas.
 - Espera total prevista, sin medir: primera frase de Gemma (0,9-1,8 s) + Kokoro (0,4-0,8 s) + transcripción. La meta de 2 s es difícil; reducir la primera frase ayuda.
 
+- Voces elegidas por el usuario: `af_heart` (identificador 3) y `am_fenrir` (14).
+
+**Voz a texto, prueba preliminar** (4 hilos, voces sintéticas de Kokoro; falta la voz real): ambos modelos transcriben todo bien, incluidos Kubernetes y GitHub. Para ~5 s de audio, Parakeet tarda 0,30 s y Moonshine 0,15 s.
+
+**Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
+
 ## Modelos de voz descargados
 
 En `~/.local/share/ingles/modelos`, sumas SHA-256 verificadas; origen: https://github.com/k2-fsa/sherpa-onnx/releases (etiquetas `tts-models` y `asr-models`):
@@ -78,8 +84,8 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. El usuario elige voz: `mpv pruebas/resultados/voces/*.wav` (se regeneran con `medir_kokoro <carpeta> 4 pruebas/resultados/voces`).
-2. Grabar al usuario leyendo unas 10 frases y comparar Parakeet con Moonshine; borrar el que pierda. Añadir `cpal` (aprobado) para el micrófono.
+1. **El usuario graba** las 10 frases: `cargo build --release && target/release/grabar` (los audios no van a git).
+2. Comparar con `target/release/medir_oido` y anotar aquí el resultado; borrar el modelo que pierda. Las frases 9 y 10 llevan errores a propósito: mirar si el modelo los respeta o los «arregla», porque de eso dependen las correcciones.
 3. Prototipo de terminal que una todo, y medir la espera total.
 4. Ampliar `datos/lexico-extra.txt` y tratar las palabras desconocidas.
 5. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).

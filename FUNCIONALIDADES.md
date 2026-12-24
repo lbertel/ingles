@@ -16,6 +16,7 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 4. Texto a voz en local, empezando por la primera frase sin esperar al resto.
 
 - Situaciones: presentarse, contar la experiencia, explicar un problema técnico, reuniones, entrevista completa.
+- **Voces:** `af_heart` (mujer, la inicial) y `am_fenrir` (hombre), ambas elegidas por el usuario el 2026-12-24. Se puede cambiar de una a otra en los ajustes; en las entrevistas cada una puede ser un personaje (propuesta).
 - No corregir en cada frase: las correcciones se muestran al terminar, para no cortar la fluidez.
 - Meta de espera (propuesta): menos de 2 s desde que el usuario calla hasta que se oye la respuesta.
 

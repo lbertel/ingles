@@ -77,7 +77,7 @@ fn main() {
 
     if let Some(salida) = args.get(3) {
         std::fs::create_dir_all(salida).expect("no se pudo crear la carpeta de salida");
-        let voces = args.get(4).map(String::as_str).unwrap_or("af_heart,af_bella,am_michael,am_fenrir");
+        let voces = args.get(4).map(String::as_str).unwrap_or("af_heart,am_fenrir");
         for v in voces.split(',') {
             let sid = VOCES.iter().position(|x| *x == v).unwrap_or_else(|| panic!("voz desconocida: {v}"));
             let (_, _, a) = decir("Hi there! It's nice to meet you. I use Kubernetes and GitHub at work. What kind of job are you looking for?", sid);
