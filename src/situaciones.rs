@@ -1,7 +1,7 @@
 //! Situaciones para practicar. La aplicación lleva el guion y se lo va dando al profesor
 //! en notas, porque un modelo pequeño se pierde en una charla larga.
 
-use crate::{lecciones::LECCIONES, niveles::Nivel, texto::comparable};
+use crate::{lecciones, niveles::Nivel, texto::comparable};
 
 pub struct Situacion {
     /// Se guarda en la base de datos: no cambiarla.
@@ -242,7 +242,7 @@ pub fn del_nivel(n: usize) -> impl Iterator<Item = &'static Situacion> {
 
 /// También las charlas de las lecciones.
 pub fn situacion(clave: &str) -> Option<&'static Situacion> {
-    SITUACIONES.iter().chain(LECCIONES.iter().map(|l| &l.charla)).find(|s| s.clave == clave)
+    SITUACIONES.iter().chain(lecciones::todas().map(|l| &l.charla)).find(|s| s.clave == clave)
 }
 
 pub enum Paso {

@@ -3,6 +3,7 @@ pub mod audio;
 pub mod datos;
 pub mod gui;
 pub mod lecciones;
+mod lecciones_mas;
 pub mod niveles;
 pub mod nucleo;
 pub mod profesor;

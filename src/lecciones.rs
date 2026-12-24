@@ -1,6 +1,6 @@
 //! Lecciones: explicación en español, ejemplos con voz, ejercicios hablados y una charla
 //! para usar lo aprendido.
-use crate::{situaciones::Situacion, texto::coincide};
+use crate::{lecciones_mas::MAS, situaciones::Situacion, texto::coincide};
 
 pub enum Ejercicio {
     /// Oír la frase y repetirla.
@@ -42,12 +42,16 @@ pub struct Leccion {
     pub charla: Situacion,
 }
 
-const fn charla(clave: &'static str, nombre: &'static str, papel: &'static str, temas: &'static [&'static str]) -> Situacion {
+pub(crate) const fn charla(clave: &'static str, nombre: &'static str, papel: &'static str, temas: &'static [&'static str]) -> Situacion {
     Situacion { clave, nombre, descripcion: "", niveles: (0, 0), papel, temas }
 }
 
 pub fn del_nivel(n: usize) -> impl Iterator<Item = &'static Leccion> {
-    LECCIONES.iter().filter(move |l| l.nivel == n)
+    todas().filter(move |l| l.nivel == n)
+}
+
+pub fn todas() -> impl Iterator<Item = &'static Leccion> {
+    LECCIONES.iter().chain(&MAS)
 }
 
 use Ejercicio::{Decir, Repetir};
@@ -429,14 +433,14 @@ mod pruebas {
     #[test]
     fn bien_formadas() {
         let mut claves = std::collections::HashSet::new();
-        for l in &LECCIONES {
+        for l in todas() {
             assert!(claves.insert(l.clave) && l.nivel < NIVELES.len(), "{}", l.clave);
             assert!(l.clave.starts_with(&NIVELES[l.nivel].clave.to_lowercase()));
             assert_eq!(l.charla.clave, format!("l-{}", l.clave));
             assert!(!l.ejemplos.is_empty() && !l.explicacion.is_empty() && l.ejercicios.len() >= 5);
             for e in l.ejercicios { assert!(e.acierto(e.modelo()).is_some()); }
         }
-        assert_eq!((del_nivel(0).count(), del_nivel(1).count(), del_nivel(2).count()), (6, 8, 0));
+        assert_eq!((0..5).map(|n| del_nivel(n).count()).collect::<Vec<_>>(), [9, 11, 6, 5, 4]);
     }
 
     #[test]
@@ -472,5 +476,11 @@ mod pruebas {
     #[ignore]
     fn respuestas_a2() {
         cada_respuesta_se_puede_acertar(1);
+    }
+
+    #[test]
+    #[ignore]
+    fn respuestas_b1_a_c1() {
+        (2..5).for_each(cada_respuesta_se_puede_acertar);
     }
 }
