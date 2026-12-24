@@ -16,7 +16,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Grabador (`grabar`) y comparador de transcripción (`medir_oido`); las 10 frases del usuario, grabadas.
 - [x] Parakeet elegido como transcriptor con la voz del usuario.
 
-- [x] Prototipo de terminal (`src/main.rs`): micrófono, Parakeet, Gemma, Kokoro y correcciones al salir. **Falta que el usuario converse con él.**
+- [x] Prototipo de terminal (`src/main.rs`): micrófono, Parakeet, Gemma, Kokoro y correcciones al salir. El usuario lo probó el 2026-12-24: **rapidez y nivel de inglés adecuados.**
 
 ## Prototipo
 
@@ -121,8 +121,8 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Que el usuario converse 5-10 minutos: naturalidad, nivel, voces, cortes del micrófono y espera percibida.
-2. Si la espera molesta: transcribir mientras el usuario habla (ahorraría como mucho 0,2-0,45 s; estimado).
+1. Confirmar con el usuario las propuestas de `FUNCIONALIDADES.md` y empezar el núcleo: sesiones, errores y repaso espaciado (SQLite).
+2. Preguntar si el micrófono corta el principio o el final de las frases (no lo ha comentado).
 3. Ampliar `datos/lexico-extra.txt` con lo que avise el prototipo.
 4. Implementar `Profesor` con `agy`.
 5. Medir cuánta cuota de `agy` gasta una sesión de 30 minutos (`agy usage` antes y después).

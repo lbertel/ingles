@@ -18,7 +18,8 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 - Situaciones: presentarse, contar la experiencia, explicar un problema técnico, reuniones, entrevista completa.
 - **Voces:** `af_heart` (mujer, la inicial) y `am_fenrir` (hombre), ambas elegidas por el usuario el 2026-12-24. Se puede cambiar de una a otra en los ajustes; en las entrevistas cada una puede ser un personaje (propuesta).
 - No corregir en cada frase: las correcciones se muestran al terminar, para no cortar la fluidez.
-- Meta de espera (propuesta): menos de 2 s desde que el usuario calla hasta que se oye la respuesta.
+- Espera: la del prototipo (mediana de 1,93 s desde el segundo Enter) le parece adecuada al usuario (2026-12-24). No empeorarla.
+- Nivel del profesor: el del prototipo (instrucciones para A2, frases cortas) le parece adecuado al usuario (2026-12-24).
 
 ## Aprendizaje (propuesta)
 
@@ -47,7 +48,7 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 ## Orden de trabajo
 
 1. ~~Medir el modelo local frente a `agy`~~ (hecho el 2026-12-24, ver `ESTADO.md`).
-2. Prototipo de terminal: micrófono, texto, respuesta y voz (hecho y medido el 2026-12-24; falta probarlo conversando).
+2. Prototipo de terminal: micrófono, texto, respuesta y voz (hecho, medido y aprobado por el usuario el 2026-12-24).
 3. Completar esta especificación con lo aprendido.
 4. Núcleo: sesiones, errores y repaso espaciado (SQLite).
 5. Interfaz egui.
