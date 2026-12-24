@@ -9,6 +9,7 @@ use crate::{
     nucleo::{Estado, Evento, Nucleo, Orden},
     situaciones::{SITUACIONES, Situacion, del_nivel},
     texto::{cambios, coincide},
+    textos::{ESCRIBIR, ESCUCHAR, LEER, Tarea, Texto},
     voz::VOCES,
 };
 use eframe::egui::{
@@ -62,8 +63,43 @@ impl Clase {
     }
 }
 
+/// Escuchar o leer un texto y responder.
+struct Comprension {
+    t: &'static Texto,
+    elegidas: [Option<usize>; 3],
+    corregido: bool,
+    /// Ya pulsó «Escuchar» alguna vez.
+    oido: bool,
+    dictado: String,
+    dictado_corregido: bool,
+    /// Pidió ver el diálogo sin hacer el dictado.
+    ver_texto: bool,
+}
+
+impl Comprension {
+    fn aciertos(&self) -> usize {
+        let preguntas = self.t.preguntas.iter().zip(self.elegidas).filter(|(p, e)| *e == Some(p.correcta)).count();
+        preguntas + (self.dictado_corregido && self.t.dictado.is_some_and(|d| coincide(d, &self.dictado))) as usize
+    }
+
+    fn total(&self) -> usize {
+        self.t.preguntas.len() + self.t.dictado.is_some() as usize
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Seccion {
+    Conversar,
+    Lecciones,
+    Escuchar,
+    Leer,
+    Escribir,
+}
+
 enum Pantalla {
     Leccion(Clase),
+    Comprension(Comprension),
+    Redaccion(&'static Tarea),
     Inicio,
     Charla,
     Correcciones,
@@ -85,8 +121,11 @@ pub struct App {
     voz: usize,
     /// Posición en `NIVELES`.
     nivel: usize,
-    /// El inicio muestra las lecciones en vez de las situaciones.
-    ver_lecciones: bool,
+    seccion: Seccion,
+    /// Lo que el usuario lleva escrito y de qué tarea; se guarda al salir de ella.
+    borrador: String,
+    /// La tarea que se está corrigiendo; `None` si es una conversación.
+    tarea: Option<&'static Tarea>,
     hechas: HashMap<String, (i64, i64)>,
     pendientes: i64,
     /// Sesiones de cada situación, en el orden de `SITUACIONES`.
@@ -128,7 +167,9 @@ impl App {
             aviso: None,
             voz: 0,
             nivel: INICIAL,
-            ver_lecciones: false,
+            seccion: Seccion::Conversar,
+            borrador: String::new(),
+            tarea: None,
             hechas: HashMap::new(),
             pendientes: 0,
             veces: vec![0; SITUACIONES.len()],
@@ -249,6 +290,10 @@ impl App {
             Evento::FinCorrecciones { sin_revisar } if correcciones => {
                 self.revisado = true;
                 self.sin_revisar = sin_revisar;
+                if let (Some(t), Some(n)) = (self.tarea, self.revisando) {
+                    let bien = n.saturating_sub(self.correcciones.len() + sin_revisar);
+                    if n > 0 && sin_revisar < n { self.con_datos(|d| d.guardar_leccion(t.clave, bien, n)); }
+                }
             }
             Evento::Guardados => self.contar(),
             Evento::Tiempos { .. } | Evento::Trozo(_) | Evento::Progreso(_) | Evento::Revisando(_)
@@ -312,15 +357,53 @@ impl App {
     pub fn terminar(&mut self) {
         self.aviso = None;
         if !self.burbujas.iter().any(|b| b.mia) { return self.inicio(); }
+        self.tarea = None;
+        self.corregir(Orden::Corregir);
+    }
+
+    fn corregir(&mut self, o: Orden) {
         self.pantalla = Pantalla::Correcciones;
         (self.revisando, self.revisado, self.sin_revisar) = (None, false, 0);
         self.correcciones.clear();
-        self.pedir(Orden::Corregir);
+        self.pedir(o);
     }
 
-    pub fn ver_lecciones(&mut self) {
-        self.ver_lecciones = true;
+    pub fn ver(&mut self, s: Seccion) {
+        self.seccion = s;
         self.inicio();
+    }
+
+    pub fn comprension(&mut self, t: &'static Texto) {
+        self.aviso = None;
+        self.pantalla = Pantalla::Comprension(Comprension {
+            t, elegidas: [None; 3], corregido: false, oido: false, dictado: String::new(), dictado_corregido: false, ver_texto: false,
+        });
+    }
+
+    /// Elige respuestas y las corrige; para las capturas y las pruebas.
+    pub fn responder(&mut self, elegidas: [usize; 3]) {
+        if let Pantalla::Comprension(c) = &mut self.pantalla { (c.elegidas, c.corregido) = (elegidas.map(Some), true); }
+    }
+
+    pub fn redactar(&mut self, t: &'static Tarea) {
+        self.aviso = None;
+        self.borrador = self.con_datos(|d| d.ajuste(&format!("borrador-{}", t.clave))).flatten().unwrap_or_default();
+        self.enfocar = true;
+        self.pantalla = Pantalla::Redaccion(t);
+    }
+
+    /// Lo escrito no se pierde al volver, al corregir ni al cerrar la ventana.
+    fn guardar_borrador(&mut self) {
+        let Pantalla::Redaccion(t) = self.pantalla else { return };
+        let texto = self.borrador.clone();
+        self.con_datos(|d| d.cambiar_ajuste(&format!("borrador-{}", t.clave), &texto));
+    }
+
+    pub fn entregar(&mut self) {
+        let Pantalla::Redaccion(t) = self.pantalla else { return };
+        self.guardar_borrador();
+        self.tarea = Some(t);
+        self.corregir(Orden::CorregirTexto(self.borrador.clone()));
     }
 
     fn inicio(&mut self) {
@@ -382,14 +465,21 @@ impl App {
             ui.add_space(8.0);
         }
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            for (lecciones, texto) in [(false, "Conversar"), (true, "Lecciones")] {
-                if ui.selectable_label(self.ver_lecciones == lecciones, texto).clicked() { self.ver_lecciones = lecciones; }
+            for (s, texto) in [(Seccion::Conversar, "Conversar"), (Seccion::Lecciones, "Lecciones"), (Seccion::Escuchar, "Escuchar"),
+                (Seccion::Leer, "Leer"), (Seccion::Escribir, "Escribir")] {
+                if ui.selectable_label(self.seccion == s, texto).clicked() { self.seccion = s; }
             }
         });
         ui.add_space(4.0);
-        if self.ver_lecciones { return self.lista_lecciones(ui); }
+        match self.seccion {
+            Seccion::Conversar => {}
+            Seccion::Lecciones => return self.lista_lecciones(ui),
+            Seccion::Escuchar => return self.lista_textos(ui, &ESCUCHAR, "Oyes un diálogo, respondes y escribes una frase de oído"),
+            Seccion::Leer => return self.lista_textos(ui, &LEER, "Lees un texto corto y respondes tres preguntas"),
+            Seccion::Escribir => return self.lista_tareas(ui),
+        }
 
         let hueco = 12.0;
         let columnas = if ui.available_width() >= 620.0 { 2 } else { 1 };
@@ -440,6 +530,192 @@ impl App {
             });
         }
         if let Some(l) = elegida { self.leccion(l); }
+    }
+
+    fn hecha(&self, clave: &str) -> Option<String> {
+        self.hechas.get(clave).map(|(a, t)| format!("✔ Hecha: {a} de {t} bien"))
+    }
+
+    fn lista_textos(&mut self, ui: &mut Ui, lista: &'static [Texto], que: &str) {
+        let (mut elegido, mut siguiente) = (None, true);
+        for t in lista.iter().filter(|t| t.nivel == self.nivel) {
+            let hecha = self.hecha(t.clave);
+            let toca = hecha.is_none() && std::mem::take(&mut siguiente);
+            let pie = hecha.unwrap_or_else(|| if toca { "Te toca este" } else { "Sin hacer" }.into());
+            if tarjeta_boton(ui, t.titulo, que, &pie, toca, ui.available_width()) { elegido = Some(t); }
+            ui.add_space(4.0);
+        }
+        if let Some(t) = elegido { self.comprension(t); }
+    }
+
+    fn lista_tareas(&mut self, ui: &mut Ui) {
+        let (mut elegida, mut siguiente) = (None, true);
+        for t in ESCRIBIR.iter().filter(|t| t.nivel == self.nivel) {
+            let hecha = self.hechas.get(t.clave).map(|(a, n)| format!("✔ Hecha: {a} de {n} frases sin errores"));
+            let toca = hecha.is_none() && std::mem::take(&mut siguiente);
+            let largo = format!("De {} a {} palabras", t.palabras.0, t.palabras.1);
+            let pie = hecha.unwrap_or_else(|| if toca { format!("{largo}  ·  Te toca esta") } else { largo });
+            if tarjeta_boton(ui, t.titulo, t.encargo, &pie, toca, ui.available_width()) { elegida = Some(t); }
+            ui.add_space(4.0);
+        }
+        if let Some(t) = elegida { self.redactar(t); }
+    }
+
+    fn pantalla_comprension(&mut self, ui: &mut Ui) {
+        let (mut leer, mut salir, mut guardar) = (None, false, false);
+        let hablando = self.estado == Estado::Hablando;
+        let listo = self.listo;
+        let Pantalla::Comprension(c) = &mut self.pantalla else { return };
+        let escucha = c.t.dictado.is_some();
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                salir = ui.button("Salir").clicked();
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.add(egui::Label::new(RichText::new(c.t.titulo).size(22.0)).wrap());
+                    ui.label(suave(ui, if escucha { "Escucha las veces que quieras y responde" } else { "Lee el texto y responde" }));
+                });
+            });
+        });
+        ui.add_space(8.0);
+
+        let audio = |ui: &mut Ui, leer: &mut Option<(bool, f32)>, destacado: bool| {
+            ui.horizontal_wrapped(|ui| {
+                let boton = if destacado { principal(ui, "Escuchar") } else { egui::Button::new("Escuchar") };
+                if ui.add_enabled(listo, boton).clicked() { *leer = Some((true, 1.0)); }
+                if ui.add_enabled(listo, egui::Button::new("Más despacio")).clicked() { *leer = Some((true, 0.8)); }
+                if hablando && ui.button("Callar").clicked() { *leer = Some((false, 1.0)); }
+                if !listo { ui.label(suave(ui, "Preparando la voz…")); }
+            });
+        };
+        if escucha { audio(ui, &mut leer, !c.oido); ui.add_space(8.0); }
+        // El diálogo se enseña después del dictado: antes le quitaría el sentido.
+        if !escucha || c.dictado_corregido || c.ver_texto {
+            tarjeta(ui, |ui| {
+                for (quien, linea) in c.t.lineas {
+                    let texto = if escucha { format!("{}  {linea}", ["A:", "B:"][*quien]) } else { (*linea).to_owned() };
+                    ui.add(egui::Label::new(RichText::new(texto).size(18.0)).wrap());
+                    ui.add_space(4.0);
+                }
+                if !escucha { audio(ui, &mut leer, false); }
+            });
+            ui.add_space(4.0);
+        }
+        // Al escuchar, las palabras ayudan antes; no desvelan las respuestas.
+        // Con espacios duros, cada palabra baja de línea junto a su traducción.
+        let palabras: Vec<_> = c.t.vocabulario.iter().map(|(en, es)| format!("{en} = {es}").replace(' ', "\u{a0}")).collect();
+        ui.add(egui::Label::new(suave(ui, format!("Vocabulario:  {}", palabras.join("  ·  ")))).wrap());
+        ui.add_space(8.0);
+
+        let tonos = Tonos::de(ui);
+        for (i, p) in c.t.preguntas.iter().enumerate() {
+            tarjeta(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(format!("{}. {}", i + 1, p.texto)).size(18.0)).wrap());
+                for (j, o) in p.opciones.iter().enumerate() {
+                    let elegida = c.elegidas[i] == Some(j);
+                    if !c.corregido {
+                        if ui.radio(elegida, *o).clicked() { c.elegidas[i] = Some(j); }
+                    } else if j == p.correcta {
+                        let nota = if elegida { "" } else { "  (era esta)" };
+                        ui.label(RichText::new(format!("✔ {o}{nota}")).color(tonos.bien));
+                    } else if elegida {
+                        ui.label(RichText::new(format!("✘ {o}")).color(tonos.mal).strikethrough());
+                    } else {
+                        ui.label(suave(ui, format!("    {o}")));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
+
+        if !c.corregido {
+            let faltan = c.elegidas.iter().filter(|e| e.is_none()).count();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(faltan == 0, principal(ui, "Comprobar")).clicked() {
+                    c.corregido = true;
+                    guardar = true;
+                }
+                if faltan > 0 { ui.label(suave(ui, format!("Te faltan {faltan} por responder"))); }
+            });
+        } else {
+            if let Some(d) = c.t.dictado {
+                tarjeta(ui, |ui| {
+                    ui.label(RichText::new("Dictado").size(18.0));
+                    if !c.dictado_corregido {
+                        ui.label(suave(ui, "Escucha una frase del diálogo y escríbela. Después verás el texto completo."));
+                        if ui.add_enabled(listo, egui::Button::new("Escuchar la frase")).clicked() { leer = Some((true, 0.0)); }
+                        let r = ui.add(TextEdit::singleline(&mut c.dictado).hint_text("Escribe lo que oyes").desired_width(f32::INFINITY));
+                        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                        let lleno = !c.dictado.trim().is_empty();
+                        ui.horizontal_wrapped(|ui| {
+                            if (ui.add_enabled(lleno, egui::Button::new("Comprobar el dictado")).clicked() || enter) && lleno {
+                                c.dictado_corregido = true;
+                                guardar = true;
+                            }
+                            if !c.ver_texto && ui.button("Ver el texto sin hacerlo").clicked() { c.ver_texto = true; }
+                        });
+                    } else if coincide(d, &c.dictado) {
+                        ui.label(RichText::new("✔ ¡Bien!").color(tonos.bien));
+                        ui.label(RichText::new(d).size(18.0));
+                    } else {
+                        comparada(ui, d, &c.dictado, tonos.mal, true);
+                        comparada(ui, &c.dictado, d, tonos.bien, false);
+                    }
+                });
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                salir |= ui.add(principal(ui, "Terminar")).clicked();
+                ui.label(format!("Bien: {} de {}", c.aciertos(), c.total()));
+            });
+        }
+        ui.add_space(16.0);
+
+        let orden = leer.map(|(sonar, ritmo)| match (sonar, c.t.dictado) {
+            (false, _) => Orden::Callar,
+            // Ritmo 0: solo la frase del dictado.
+            (true, Some(d)) if ritmo == 0.0 => Orden::Decir(d.into()),
+            _ => { c.oido = true; Orden::Leer(c.t.lineas, ritmo) }
+        });
+        let resultado = guardar.then(|| (c.t.clave, c.aciertos(), c.total()));
+        if let Some(o) = orden { self.pedir(o); }
+        if let Some((clave, a, n)) = resultado { self.con_datos(|d| d.guardar_leccion(clave, a, n)); }
+        if salir { self.inicio(); }
+    }
+
+    fn pantalla_redaccion(&mut self, ui: &mut Ui) {
+        let Pantalla::Redaccion(t) = self.pantalla else { return };
+        let (mut salir, mut entregar) = (false, false);
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                salir = ui.button("Salir").on_hover_text("Lo que has escrito se guarda").clicked();
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.add(egui::Label::new(RichText::new(t.titulo).size(22.0)).wrap());
+                    ui.add(egui::Label::new(RichText::new(t.encargo).size(17.0)).wrap());
+                });
+            });
+        });
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(suave(ui, format!("Te puede ayudar:  {}", t.ayudas.join("   ")))).wrap());
+        ui.add_space(8.0);
+        let r = ui.add(TextEdit::multiline(&mut self.borrador).hint_text("Escribe en inglés").font(FontId::proportional(18.0))
+            .desired_rows(9).desired_width(f32::INFINITY).margin(12.0));
+        if std::mem::take(&mut self.enfocar) { r.request_focus(); }
+        let n = self.borrador.split_whitespace().count();
+        let (min, max) = t.palabras;
+        ui.horizontal(|ui| {
+            entregar = ui.add_enabled(n >= 3 && self.listo, principal(ui, "Corregir")).clicked();
+            ui.label(suave(ui, match n {
+                n if n < min => format!("{n} palabras. Intenta llegar a {min}"),
+                n if n <= max => format!("{n} palabras. Buen tamaño"),
+                n => format!("{n} palabras. Con {max} bastaba"),
+            }));
+            if !self.listo { ui.label(suave(ui, "Preparando al profesor…")); }
+        });
+        ui.label(suave(ui, "El profesor revisa la gramática frase por frase. No juzga si las ideas están bien explicadas.").small());
+        if let Some(a) = &self.aviso { ui.label(RichText::new(a).color(ui.visuals().warn_fg_color)); }
+        if salir { self.guardar_borrador(); self.inicio(); } else if entregar { self.entregar(); }
     }
 
     fn pantalla_leccion(&mut self, ui: &mut Ui) {
@@ -704,9 +980,10 @@ impl App {
                 });
             });
         } else if n == 0 && self.sin_revisar == 0 {
-            ui.label("Muy bien: no encontré errores de gramática en lo que dijiste.");
+            ui.label("Muy bien: no encontré errores de gramática.");
         } else if n > 0 {
-            ui.label(suave(ui, "Quita la marca si no lo dijiste así: a veces el programa entiende mal una palabra."));
+            ui.label(suave(ui, if self.tarea.is_some() { "Quita la marca de las que no quieras repasar. El profesor también puede equivocarse." }
+                else { "Quita la marca si no lo dijiste así: a veces el programa entiende mal una palabra." }));
         }
         if self.sin_revisar > 0 {
             ui.label(RichText::new(format!("No pude revisar {} de tus frases.", self.sin_revisar)).color(ui.visuals().warn_fg_color));
@@ -717,7 +994,7 @@ impl App {
         for c in &mut self.correcciones {
             tarjeta(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(suave(ui, "Dijiste").small());
+                    ui.label(suave(ui, if self.tarea.is_some() { "Escribiste" } else { "Dijiste" }).small());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.checkbox(&mut c.guardar, "Repasar otro día");
                     });
@@ -895,6 +1172,16 @@ impl App {
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_correcciones(ui)));
                 });
             }
+            Pantalla::Comprension(_) => {
+                CentralPanel::default().show(ui, |ui| {
+                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_comprension(ui)));
+                });
+            }
+            Pantalla::Redaccion(_) => {
+                CentralPanel::default().show(ui, |ui| {
+                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_redaccion(ui)));
+                });
+            }
             Pantalla::Leccion(c) => {
                 if c.ejercicio().is_some() && c.respuesta.is_none() {
                     Panel::bottom("controles").show(ui, |ui| columna(ui, |ui| self.controles(ui)));
@@ -924,6 +1211,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.dibujar(ui);
     }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.guardar_borrador();
+    }
 }
 
 // --- Piezas ---
@@ -948,7 +1239,9 @@ fn tarjeta(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
 
 /// Toda la tarjeta es el botón: un blanco grande y accesible con Tab.
 fn tarjeta_boton(ui: &mut Ui, titulo: &str, descripcion: &str, pie: &str, destacada: bool, ancho: f32) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(ancho, 104.0), Sense::click());
+    let g = ui.painter().layout(descripcion.to_owned(), FontId::proportional(14.0), color_suave(ui), ancho - 28.0);
+    let alto = (g.size().y + 85.0).max(104.0);
+    let (rect, r) = ui.allocate_exact_size(vec2(ancho, alto), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, titulo));
     let activo = r.hovered() || r.has_focus();
     let t = Tonos::de(ui);
@@ -958,7 +1251,6 @@ fn tarjeta_boton(ui: &mut Ui, titulo: &str, descripcion: &str, pie: &str, destac
     let dentro = rect.shrink(14.0);
     let texto = ui.visuals().text_color();
     p.text(dentro.min, Align2::LEFT_TOP, titulo, FontId::proportional(18.0), texto);
-    let g = p.layout(descripcion.to_owned(), FontId::proportional(14.0), color_suave(ui), dentro.width());
     p.galley(dentro.min + vec2(0.0, 27.0), g, texto);
     p.text(dentro.left_bottom(), Align2::LEFT_BOTTOM, pie, FontId::proportional(13.0), color_suave(ui));
     r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -1170,5 +1462,42 @@ mod pruebas {
         assert_eq!((c.paso, c.aciertos), (7, 5));
         b.tecla(Key::Enter, false);
         assert!(matches!(b.app.pantalla, Pantalla::Charla) && b.app.situacion.clave == "l-a1-ser");
+    }
+
+    #[test]
+    fn comprension_y_dictado() {
+        let mut b = Banco::nuevo();
+        let t = &ESCUCHAR[0];
+        b.app.comprension(t);
+        b.cuadro(vec![]);
+        b.app.responder([t.preguntas[0].correcta, t.preguntas[1].correcta, (t.preguntas[2].correcta + 1) % 3]);
+        b.cuadro(vec![]);
+        let Pantalla::Comprension(c) = &mut b.app.pantalla else { panic!() };
+        assert_eq!((c.aciertos(), c.total()), (2, 4));
+        (c.dictado, c.dictado_corregido) = ("I would like a tea please".into(), true);
+        assert_eq!(c.aciertos(), 3);
+        b.cuadro(vec![]);
+    }
+
+    #[test]
+    fn la_redaccion_se_guarda_y_se_puntua() {
+        let mut b = Banco::nuevo();
+        let ruta = std::env::temp_dir().join(format!("ingles-redaccion-{}.db", std::process::id()));
+        b.app.datos = Some(Datos::abrir(&ruta).unwrap());
+        b.app.redactar(&ESCRIBIR[0]);
+        b.cuadro(vec![]);
+        b.cuadro(vec![Event::Text("I is Luis. I like".into())]);
+        b.tecla(Key::Space, false);
+        b.app.guardar_borrador();
+        b.app.inicio();
+        b.app.redactar(&ESCRIBIR[0]);
+        assert_eq!(b.app.borrador, "I is Luis. I like");
+        b.app.entregar();
+        b.app.recibir(Evento::Revisando(2));
+        b.app.recibir(Evento::Correccion { dicho: "I is Luis.".into(), correcto: "I am Luis.".into() });
+        b.app.recibir(Evento::FinCorrecciones { sin_revisar: 0 });
+        b.app.inicio();
+        std::fs::remove_file(&ruta).unwrap();
+        assert_eq!(b.app.hechas.get(ESCRIBIR[0].clave), Some(&(1, 2)));
     }
 }

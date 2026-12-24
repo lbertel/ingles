@@ -8,6 +8,7 @@ pub mod nucleo;
 pub mod profesor;
 pub mod situaciones;
 pub mod texto;
+pub mod textos;
 pub mod voz;
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;

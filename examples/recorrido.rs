@@ -1,7 +1,7 @@
 //! Prueba real de la ventana: pulsa la barra espaciadora, graba 1,5 s del micrófono y termina.
 //! Uso: cargo run --release --example recorrido [leccion]     (sin sonido y sin tocar los datos del usuario)
 use eframe::egui::{self, Event, Key, RawInput};
-use ingles::{gui::App, lecciones::LECCIONES, nucleo::{Estado, Nucleo, Opciones}, situaciones::situacion};
+use ingles::{gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado, Nucleo, Opciones}, situaciones::situacion};
 use std::{path::PathBuf, time::{Duration, Instant}};
 
 struct Recorrido {
@@ -44,7 +44,7 @@ impl eframe::App for Recorrido {
             3 if e == Estado::Grabando => self.seguir("graba"),
             4 if t > Duration::from_millis(1500) => { self.barra = true; self.seguir("barra: terminar"); }
             5 if matches!(e, Estado::Libre | Estado::Hablando) => self.seguir("respuesta o aviso"),
-            6 if self.leccion => { self.app.ver_lecciones(); self.seguir("dejar la lección"); }
+            6 if self.leccion => { self.app.ver(Seccion::Lecciones); self.seguir("dejar la lección"); }
             6 => { self.app.terminar(); self.seguir("terminar"); }
             7 if t > Duration::from_secs(1) && e == Estado::Libre => { self.seguir("fin"); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
             _ if t > Duration::from_secs(20) => { println!("ATASCADO en el paso {}", self.paso); std::process::exit(1); }

@@ -22,6 +22,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Ventana con egui (`src/gui/`): inicio, conversación, correcciones y repaso (fases 1 y 2 del plan). Probada con teclado simulado, capturas y un recorrido real con micrófono en silencio. **Falta que el usuario la use con su voz.**
 - [x] Fase 3: niveles A1 a C1 (`src/niveles.rs`), con selector en el inicio y 15 situaciones repartidas por nivel. Empieza en A1 (`INICIAL`, pedido por el usuario el 2026-12-24); A2 conserva las instrucciones que aprobó. **Falta que los pruebe con su voz.**
 - [x] Fase 4: 14 lecciones (`src/lecciones.rs`), 6 de A1 y 8 de A2: explicación en español, ejemplos con voz, 6 ejercicios hablados y charla para aplicarlo. **Falta que el usuario las haga con su voz y opine del contenido.** B1 en adelante no tiene lecciones todavía.
+- [x] Las cuatro habilidades (pedido por el usuario el 2026-12-24), de A1 a C1 (`src/textos.rs`): **escuchar** (12 diálogos con dos voces, preguntas y dictado), **leer** (12 textos con vocabulario y preguntas) y **escribir** (13 tareas que corrige Gemma). Hablar son las conversaciones y las lecciones. **Falta que el usuario las pruebe.**
 
 ## La aplicación
 
@@ -41,6 +42,9 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - `audio.rs` (el micrófono se abre al conversar o repasar y se suelta al terminar), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (frases, comparación y pronunciación), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
 - `niveles.rs`: instrucciones y velocidad de la voz de cada nivel (A1 0,85; A2 y B1 1; B2 1,05; C1 1,1). El nivel elegido va en `ajustes` y cada sesión guarda el suyo.
 - `lecciones.rs`: el contenido va en el código. Cada ejercicio es `Repetir` o `Decir` (con todas las respuestas aceptadas; la primera es la modelo). Las falladas se guardan para el repaso salvo que el usuario desmarque la casilla; en las de repetir empieza desmarcada. Al añadir ejercicios, pasar las pruebas con `--include-ignored`: Kokoro dice cada respuesta y Parakeet la escucha (~1 min, las dos partes a la vez).
+- `textos.rs`: contenido de escuchar, leer y escribir. En los diálogos la voz 0 es siempre mujer y la 1 hombre, porque las preguntas los nombran. El texto del diálogo se enseña después del dictado. Al añadir contenido, pasar las pruebas con `--include-ignored`: comprueban que Kokoro conoce todas las palabras.
+- Los resultados de lecciones, escuchar, leer y escribir van en la tabla `lecciones`, con el prefijo de la clave (`a1-`, `oir-`, `leer-`, `escribir-`). Los borradores de redacción, en `ajustes` (`borrador-…`). Los errores de las redacciones van al mismo repaso que los de hablar.
+- Corregir una redacción desde la terminal: `terminal --redaccion < texto.txt`.
 - `datos/lexico-extra.txt` también corrige palabras que Kokoro dice mal: «live» sonaba «laiv».
 - `situaciones.rs`: cada situación indica en qué niveles se ofrece. Cada tema dura dos turnos (pregunta y seguimiento). La aplicación añade al mensaje del usuario una nota entre corchetes con el paso siguiente; no se muestra, no se guarda y no se corrige. Las notas viejas se conservan en la charla para no invalidar la caché del modelo. Pedir que repita no hace avanzar el guion (se detecta por palabras clave).
 - `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, versión 5, se actualiza sola). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; la terminal no guarda nada sin esa variable.
@@ -140,6 +144,8 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 
 - En A1, Gemma también rompía las reacciones («A cat nice»); corregido en las instrucciones, 0 casos en las 17 respuestas leídas después. Siguen saliendo preguntas sosas o fuera de lugar («Are you young?»).
 
+**Redacción** (2026-12-24, un solo texto de A1 a A2 con 6 frases): Gemma corrigió los 5 errores y no tocó la frase correcta (la mayúscula de «sunday» no se marca, porque se ignoran). Sin medir en B1 o más.
+
 **Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
 
 ## Modelos de voz descargados
@@ -173,7 +179,7 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 Plan acordado con el usuario el 2026-12-24 (las fases 1 a 4 ya están: ventana, repaso, niveles y lecciones de A1 y A2):
 
 1. Que el usuario use la ventana con su voz: cortes del micrófono, claridad y correcciones.
-2. **Fase 5, prueba de nivel** orientativa y progreso.
+2. **Fase 5, prueba de nivel** orientativa y progreso, **por cada habilidad**: escuchar, leer, escribir y hablar.
 3. Lecciones de B1 cuando el usuario haya usado las de A1 y A2 y le convenzan.
 4. Pendientes menores: ampliar `datos/lexico-extra.txt`, `Profesor` con `agy` y medir su cuota.
 

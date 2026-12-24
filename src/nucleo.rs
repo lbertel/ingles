@@ -36,12 +36,17 @@ pub enum Orden {
     /// Usa una grabación en lugar del micrófono, para medir.
     Wav(PathBuf),
     Decir(String),
+    /// Un texto a esta velocidad respecto a la del nivel. En un diálogo, 0 es mujer y 1 hombre,
+    /// porque las preguntas los nombran; si solo habla 0, es la voz elegida.
+    Leer(&'static [(usize, &'static str)], f32),
     Callar,
     Voz(usize),
     /// Vale desde la conversación siguiente; la velocidad de la voz, desde ya.
     Nivel(&'static Nivel),
     /// Termina la conversación y revisa lo que dijo el usuario.
     Corregir,
+    /// Revisa un texto escrito por el usuario.
+    CorregirTexto(String),
     GuardarErrores(Vec<(String, String)>),
     /// Vuelve al inicio: suelta el micrófono.
     Dejar,
@@ -282,6 +287,20 @@ impl<'a> Sesion<'a> {
                 self.sin_pronunciar(faltan);
                 self.reposo();
             }
+            Orden::Leer(lineas, ritmo) => {
+                self.habla.callar();
+                let (voz, velocidad) = (self.habla.voz, self.habla.velocidad);
+                self.habla.velocidad = velocidad * ritmo;
+                let dialogo = lineas.iter().any(|l| l.0 > 0);
+                let mut faltan = Vec::new();
+                for (quien, linea) in lineas {
+                    if dialogo { self.habla.voz = *quien; }
+                    for f in frases(linea) { faltan.extend(self.habla.decir(&f)); }
+                }
+                (self.habla.voz, self.habla.velocidad) = (voz, velocidad);
+                self.sin_pronunciar(faltan);
+                self.reposo();
+            }
             Orden::Callar => {
                 self.habla.callar();
                 self.pasar_a(Estado::Libre);
@@ -292,14 +311,14 @@ impl<'a> Sesion<'a> {
                 self.habla.velocidad = n.velocidad;
             }
             Orden::Corregir => {
-                self.habla.callar();
-                self.mic = None;
-                self.pasar_a(Estado::Corrigiendo);
-                let r = self.corregir();
-                self.situacion = None;
-                if r.is_err() { self.emitir(Evento::FinCorrecciones { sin_revisar: 0 }); }
-                self.pasar_a(Estado::Libre);
-                r?;
+                // El primer mensaje del usuario es la orden de empezar.
+                let dichas = self.charla.iter().filter(|m| m.rol == "user").skip(1).flat_map(|m| frases(&m.texto)).collect();
+                self.corregir(dichas)?;
+            }
+            Orden::CorregirTexto(t) => {
+                // Sus errores no son de la conversación anterior.
+                if let Some(d) = &self.datos { d.nueva_sesion(self.nivel.clave); }
+                self.corregir(frases(&t))?;
             }
             Orden::GuardarErrores(v) => if let Some(d) = &self.datos {
                 for (dicho, correcto) in &v { d.guardar_error(dicho, correcto)?; }
@@ -408,10 +427,20 @@ impl<'a> Sesion<'a> {
         Ok(())
     }
 
-    fn corregir(&mut self) -> Res<()> {
-        // El primer mensaje del usuario es la orden de empezar.
-        let dichas: Vec<String> = self.charla.iter().filter(|m| m.rol == "user").skip(1)
-            .flat_map(|m| frases(&m.texto)).filter(|f| comparable(f).len() > 1).collect();
+    fn corregir(&mut self, mut dichas: Vec<String>) -> Res<()> {
+        dichas.retain(|f| comparable(f).len() > 1);
+        self.habla.callar();
+        self.mic = None;
+        self.situacion = None;
+        self.pasar_a(Estado::Corrigiendo);
+        let r = self.revisar(&dichas);
+        // Si algo falla a medias, no se dice que está todo bien.
+        if r.is_err() { self.emitir(Evento::FinCorrecciones { sin_revisar: dichas.len() }); }
+        self.pasar_a(Estado::Libre);
+        r
+    }
+
+    fn revisar(&mut self, dichas: &[String]) -> Res<()> {
         self.emitir(Evento::Revisando(dichas.len()));
         let mut sin_revisar = 0;
         // En grupos pequeños el modelo no se salta líneas y las primeras salen antes.
@@ -432,5 +461,36 @@ impl<'a> Sesion<'a> {
         }
         self.emitir(Evento::FinCorrecciones { sin_revisar });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::textos::ESCUCHAR;
+
+    /// Necesita los modelos: cargo test --release -- --ignored
+    #[test]
+    #[ignore]
+    fn lee_un_dialogo_y_se_puede_callar() {
+        let modelos = PathBuf::from(std::env::var("HOME").unwrap()).join(".local/share/ingles/modelos");
+        let (n, eventos) = Nucleo::lanzar(Opciones { modelos, datos: None, mudo: true }, || {});
+        n.pedir(Orden::Leer(ESCUCHAR[0].lineas, 0.8));
+        let mut desde = Instant::now();
+        let mut hablo = false;
+        for e in eventos {
+            match e {
+                Evento::Listo(_) => desde = Instant::now(),
+                Evento::Estado(Estado::Hablando) => {
+                    hablo = true;
+                    std::thread::sleep(Duration::from_secs(2));
+                    n.pedir(Orden::Callar);
+                }
+                Evento::Estado(Estado::Libre) => break,
+                otro => panic!("{otro:?}"),
+            }
+        }
+        // El diálogo dura más de 10 s: si paró antes, es que calló.
+        assert!(hablo && desde.elapsed() < Duration::from_secs(6), "{:?}", desde.elapsed());
     }
 }

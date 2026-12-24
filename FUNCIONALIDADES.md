@@ -21,6 +21,15 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 - Espera: la del prototipo (mediana de 1,93 s desde el segundo Enter) le parece adecuada al usuario (2026-12-24). No empeorarla.
 - Nivel del profesor: A1, A2, B1, B2 o C1, a elección del usuario; empieza en A1, a petición suya; el de A2 le pareció adecuado (2026-12-24).
 
+## Las cuatro habilidades
+
+Requisito del usuario (2026-12-24): escuchar, leer, escribir y hablar, para aprender el idioma completo.
+
+- **Escuchar:** diálogos con dos voces, sin ver el texto; preguntas y dictado. Se puede oír más despacio.
+- **Leer:** textos por nivel con vocabulario en español y preguntas.
+- **Escribir:** tareas con ayudas y tamaño orientativo; el profesor corrige frase por frase y los errores van al repaso.
+- **Hablar:** conversaciones por situaciones y ejercicios de las lecciones.
+
 ## Aprendizaje (propuesta)
 
 - **Prueba inicial** corta para situarse entre A1 y A2. Primera meta: un A2 sólido.
@@ -54,4 +63,5 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 5. Interfaz egui (primera versión el 2026-12-24).
 6. Niveles de A1 a C1 (primera versión el 2026-12-24).
 7. Lecciones por nivel (A1 y A2, primera versión el 2026-12-24).
-8. Prueba de nivel y progreso.
+8. Escuchar, leer y escribir (primera versión el 2026-12-24).
+9. Prueba de nivel y progreso, por habilidad.

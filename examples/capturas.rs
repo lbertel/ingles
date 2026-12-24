@@ -2,7 +2,7 @@
 //! Uso: cargo run --release --example capturas <carpeta> [zoom]
 //! No carga modelos ni toca los datos del usuario.
 use eframe::egui;
-use ingles::{datos::Datos, gui::App, lecciones::LECCIONES, nucleo::{Estado::*, Evento, Evento::*}, situaciones::situacion};
+use ingles::{datos::Datos, gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado::*, Evento, Evento::*}, situaciones::situacion, textos::{ESCRIBIR, ESCUCHAR, LEER}};
 use std::{path::PathBuf, sync::mpsc::channel, time::{Duration, Instant}};
 
 type Escena = (&'static str, fn(&mut App));
@@ -15,7 +15,7 @@ fn varios(a: &mut App, e: impl IntoIterator<Item = Evento>) {
     e.into_iter().for_each(|e| a.recibir(e));
 }
 
-const ESCENAS: [Escena; 15] = [
+const ESCENAS: [Escena; 20] = [
     ("01-inicio-cargando", |_| {}),
     ("02-inicio", |a| a.recibir(Listo(2.0))),
     ("03-charla-empezando", |a| a.conversar(situacion("presentarse").unwrap())),
@@ -39,7 +39,12 @@ const ESCENAS: [Escena; 15] = [
     ("12-leccion", |a| a.leccion(&LECCIONES[1])),
     ("13-ejercicio", |a| { a.paso_siguiente(); a.paso_siguiente(); a.paso_siguiente(); }),
     ("14-ejercicio-fallo", |a| a.recibir(tu("I has two brother"))),
-    ("15-lecciones", |a| a.ver_lecciones()),
+    ("15-lecciones", |a| a.ver(Seccion::Lecciones)),
+    ("16-escuchar", |a| a.comprension(&ESCUCHAR[0])),
+    ("17-escuchar-corregido", |a| a.responder([1, 1, 2])),
+    ("18-leer", |a| a.comprension(&LEER[0])),
+    ("19-escribir", |a| a.redactar(&ESCRIBIR[0])),
+    ("20-tareas", |a| a.ver(Seccion::Escribir)),
 ];
 
 struct Fotos {

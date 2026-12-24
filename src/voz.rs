@@ -15,7 +15,7 @@ use std::{
     thread::JoinHandle,
 };
 
-/// Nombre e identificador en Kokoro v1.0 de las voces elegidas por el usuario.
+/// Nombre e identificador en Kokoro v1.0 de las voces elegidas por el usuario: mujer y hombre.
 pub const VOCES: [(&str, i32); 2] = [("af_heart", 3), ("am_fenrir", 14)];
 
 const LEXICO_EXTRA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/datos/lexico-extra.txt");
