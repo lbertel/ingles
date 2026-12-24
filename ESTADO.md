@@ -188,6 +188,13 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
+**Retomar aquí cuando el usuario escriba «continuemos»** (acordado el 2026-12-24): resumen al terminar cada charla, hecho por la nube.
+
+- Contenido: por qué estaba mal cada frase, en español; el error que más se repite; dos o tres expresiones más naturales para lo que quiso decir.
+- Solo si la charla fue en la nube; con Gemma siguen las correcciones de ahora. Un único envío más por charla.
+- A tener en cuenta: el agente de `agy` (`AGENTE` en `src/profesor.rs`) obliga a hablar siempre en inglés, a no corregir y a 50 palabras; el resumen necesita otro agente u otro proceso.
+- Después, propuesto y sin confirmar: entrevistas a medida, con el puesto y la experiencia del usuario o una oferta pegada (ese texto iría a Google).
+
 Plan acordado con el usuario el 2026-12-24 (las fases 1 a 4 ya están: ventana, repaso, niveles y lecciones de A1 y A2):
 
 1. Que el usuario use la ventana con su voz: cortes del micrófono, claridad y correcciones.
