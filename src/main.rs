@@ -2,11 +2,13 @@
 //! Uso: ingles                       conversar
 //!      ingles --wav a.wav b.wav     usar grabaciones en vez del micrófono (para medir)
 //!      --mudo                       no suena, pero mide igual
+//! Los datos van en ~/.local/share/ingles/ingles.db; INGLES_DATOS indica otro archivo.
 use ingles::{
     Res,
     audio::{Altavoz, Microfono},
+    datos::Datos,
     profesor::{Local, Mensaje, Profesor},
-    texto::sacar_frase,
+    texto::{comparable, frases, sacar_frase},
     voz::{Habla, Kokoro, Oido, VOCES},
 };
 use std::{
@@ -82,47 +84,129 @@ impl Sesion {
     }
 
     /// Responde al usuario; si falla, su mensaje no se queda en la charla.
-    fn contestar(&mut self, texto: String, oido: Option<(Instant, f32)>) {
+    fn contestar(&mut self, texto: String, oido: Option<(Instant, f32)>, datos: Option<&Datos>) -> Res<()> {
         self.charla.push(Mensaje::nuevo("user", texto));
         if let Err(e) = self.turno(oido) {
             println!("\n  Error: {e}. Inténtalo otra vez.");
             self.charla.pop();
+        } else if let (Some(d), [.., tu, profesor]) = (datos, &self.charla[..]) {
+            // Turno a turno: si algo se cierra de golpe, la conversación no se pierde.
+            d.guardar_turno(&tu.texto, &profesor.texto)?;
         }
-    }
-
-    fn correcciones(&mut self) -> Res<()> {
-        // El primer mensaje del usuario es la orden de empezar.
-        let dichas: Vec<&str> =
-            self.charla.iter().filter(|m| m.rol == "user").skip(1).map(|m| &*m.texto).collect();
-        if dichas.is_empty() { return Ok(()); }
-        println!("\nRevisando lo que dijiste...");
-        let pide = [Mensaje::nuevo("user", format!("{CORREGIR}{}", dichas.join("\n")))];
-        let r = self.profesor.responder(&pide, 0.0, &mut |_| {})?;
-        let lineas: Vec<&str> = r.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        if lineas.len() != dichas.len() {
-            println!("No pude emparejar las correcciones; esto respondió el profesor:\n{r}");
-            return Ok(());
-        }
-        // Abrir una contracción no es corregir.
-        let limpio = |s: &str| {
-            let mut s = s.to_lowercase().replace('’', "'");
-            for (a, b) in [("won't", "will not"), ("can't", "cannot"), ("n't", " not"), ("'m", " am"),
-                ("'re", " are"), ("'ve", " have"), ("'ll", " will"), ("it's", "it is")] {
-                s = s.replace(a, b);
-            }
-            s.split_whitespace()
-                .map(|p| p.trim_matches(|c: char| !c.is_alphanumeric()).to_owned())
-                .filter(|p| !p.is_empty()).collect::<Vec<_>>()
-        };
-        let mut n = 0;
-        for (d, c) in dichas.iter().zip(&lineas).filter(|(d, c)| limpio(d) != limpio(c)) {
-            println!("\n  Dijiste: {d}\n  Mejor:   {c}");
-            n += 1;
-        }
-        if n == 0 { println!("Sin errores de gramática que corregir."); }
-        println!("\n(La transcripción a veces arregla o cambia palabras: puede faltar o sobrar algún error.)");
         Ok(())
     }
+
+    /// Corrige lo dicho y guarda en `datos` los errores que el usuario confirme.
+    /// Sin `datos` (medición) solo los muestra.
+    fn correcciones(&mut self, datos: Option<&Datos>) -> Res<()> {
+        // El primer mensaje del usuario es la orden de empezar.
+        let dichas: Vec<String> = self.charla.iter().filter(|m| m.rol == "user").skip(1)
+            .flat_map(|m| frases(&m.texto)).filter(|f| comparable(f).len() > 1).collect();
+        if dichas.is_empty() { return Ok(()); }
+        println!("\nRevisando lo que dijiste (frases: {})...", dichas.len());
+        let (mut n, mut guardados, mut sin_revisar) = (0, 0, 0);
+        // En grupos pequeños el modelo no se salta líneas y las primeras salen antes.
+        for grupo in dichas.chunks(10) {
+            let pide = [Mensaje::nuevo("user", format!("{CORREGIR}{}", grupo.join("\n")))];
+            let r = self.profesor.responder(&pide, 0.0, &mut |_| {})?;
+            let lineas: Vec<&str> = r.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            if lineas.len() != grupo.len() {
+                sin_revisar += grupo.len();
+                continue;
+            }
+            for (d, c) in grupo.iter().zip(lineas) {
+                if comparable(d) == comparable(c) { continue; }
+                n += 1;
+                println!("\n  Dijiste: {d}\n  Mejor:   {c}");
+                let Some(datos) = datos else { continue };
+                match leer("  Enter: guardar para repasar. d: descartar (no lo dije así). ").as_deref() {
+                    Some("d") => {}
+                    Some(_) => {
+                        datos.guardar_error(d, c)?;
+                        guardados += 1;
+                    }
+                    None => return Ok(()),
+                }
+            }
+        }
+        if sin_revisar > 0 { println!("\nFrases sin revisar: {sin_revisar}; el profesor no contestó línea por línea."); }
+        else if n == 0 { println!("Sin errores de gramática que corregir."); }
+        if guardados > 0 { println!("\nGuardadas para repasar la próxima vez: {guardados}."); }
+        Ok(())
+    }
+
+    fn decir_todo(&self, texto: &str) {
+        self.habla.callar();
+        for f in frases(texto) { self.habla.decir(&f); }
+    }
+
+    /// Frases falladas otros días, para decirlas bien en voz alta.
+    fn repasar(&self, datos: &Datos, mic: &Microfono, oido: &Oido) -> Res<()> {
+        let errores = datos.pendientes(5)?;
+        if errores.is_empty() { return Ok(()); }
+        println!("\nRepaso: di bien estas frases ({}). Enter: hablar. s: saltar el repaso. b: borrar la frase.", errores.len());
+        for (i, e) in errores.iter().enumerate() {
+            println!("\n{}/{}  Dijiste: {}", i + 1, errores.len(), e.dicho);
+            let dicho = loop {
+                match leer("> ").as_deref() {
+                    None | Some("s") => return Ok(()),
+                    Some("b") => { datos.borrar_error(e.id)?; break None; }
+                    Some("") => {
+                        self.habla.callar();
+                        let Some(o) = escuchar(mic, oido)? else { return Ok(()) };
+                        if let Some(o) = o { break Some(o.0); }
+                    }
+                    Some(t) => break Some(t.to_owned()),
+                }
+            };
+            let Some(dicho) = dicho else { println!("  Borrada."); continue };
+            let mut bien = comparable(&dicho) == comparable(&e.correcto);
+            println!("  {} {}", if bien { "¡Bien!" } else { "Era:  " }, e.correcto);
+            self.decir_todo(&e.correcto);
+            if !bien {
+                match leer("  Enter: seguir. b: lo dije bien (otra forma válida o mala transcripción). ").as_deref() {
+                    None => return Ok(()),
+                    Some(r) => bien = r == "b",
+                }
+            }
+            let dias = datos.repasado(e, bien)?;
+            println!("  Vuelve en {dias} {}.", if dias == 1 { "día" } else { "días" });
+        }
+        println!("\nFin del repaso. Empieza la conversación.");
+        Ok(())
+    }
+}
+
+/// Lo dicho, cuándo calló el usuario y cuánto tardó la transcripción.
+type Oido1 = (String, Instant, f32);
+
+/// Graba hasta el siguiente Enter. `None`: se cerró la entrada; `Some(None)`: no se entendió.
+fn escuchar(mic: &Microfono, oido: &Oido) -> Res<Option<Option<Oido1>>> {
+    mic.empezar();
+    let fin = leer("  GRABANDO. Enter al terminar... ");
+    let m = mic.terminar();
+    if fin.is_none() { return Ok(None); }
+    entender(oido, &m, mic.hz).map(Some)
+}
+
+fn entender(oido: &Oido, muestras: &[f32], hz: u32) -> Res<Option<Oido1>> {
+    let fin = Instant::now();
+    if muestras.len() < hz as usize / 2 {
+        println!("  Muy corto, no lo envío.");
+        return Ok(None);
+    }
+    let t = oido.transcribir(muestras, hz)?;
+    let asr = fin.elapsed().as_secs_f32();
+    if t.texto.is_empty() {
+        println!("  No te entendí. Acércate al micrófono y repite.");
+        return Ok(None);
+    }
+    println!("Tú: {}", t.texto);
+    if !t.dudas.is_empty() {
+        let d: Vec<_> = t.dudas.iter().map(|(p, c)| format!("{p} {c:.2}")).collect();
+        println!("  [dudas: {}]", d.join(", "));
+    }
+    Ok(Some((t.texto, fin, asr)))
 }
 
 fn leer(aviso: &str) -> Option<String> {
@@ -154,7 +238,8 @@ fn conversar() -> Res<()> {
     }
     if con_wav && wavs.is_empty() { return Err("--wav necesita al menos un archivo".into()); }
 
-    let modelos = PathBuf::from(std::env::var("HOME")?).join(".local/share/ingles/modelos");
+    let casa = PathBuf::from(std::env::var("HOME")?).join(".local/share/ingles");
+    let modelos = casa.join("modelos");
     println!("Cargando modelos...");
     let t = Instant::now();
     let (oido, kokoro, profesor) = std::thread::scope(|s| {
@@ -165,6 +250,11 @@ fn conversar() -> Res<()> {
     });
     let (oido, kokoro, profesor) = (oido?, kokoro?, profesor?);
     let mic = if con_wav { None } else { Some(Microfono::abrir()?) };
+    // Las mediciones con grabaciones no cuentan como sesiones.
+    let datos = if con_wav { None } else {
+        let ruta = std::env::var_os("INGLES_DATOS").map_or(casa.join("ingles.db"), PathBuf::from);
+        Some(Datos::abrir(&ruta)?)
+    };
     let (altavoz, _flujo) = Altavoz::abrir(kokoro.hz(), mudo)?;
     let mut s = Sesion {
         profesor,
@@ -174,7 +264,9 @@ fn conversar() -> Res<()> {
         esperas: Vec::new(),
     };
     println!("Listo en {:.1} s.", t.elapsed().as_secs_f32());
-    if mic.is_some() {
+    if let (Some(d), Some(m)) = (&datos, &mic) {
+        s.repasar(d, m, &oido)?;
+        s.habla.esperar();
         println!("Enter: hablar y Enter al terminar (también corta al profesor). \
                   r: repetir. v: cambiar de voz. s: salir y ver correcciones.\n\
                   Si escribes una frase, se envía como si la dijeras. Usa auriculares.");
@@ -183,60 +275,41 @@ fn conversar() -> Res<()> {
     s.turno(None)?;
 
     loop {
-        let (muestras, hz) = if let Some(mic) = &mic {
+        if let Some(mic) = &mic {
             let Some(orden) = leer("\n> ") else { break };
             match &*orden {
                 "s" => break,
                 "r" | "v" => {
-                    s.habla.callar();
                     if orden == "v" {
                         s.habla.voz = (s.habla.voz + 1) % VOCES.len();
                         println!("  voz: {}", VOCES[s.habla.voz].0);
                     }
                     if let Some(m) = s.charla.iter().rfind(|m| m.rol == "assistant") {
-                        let mut t = format!("{} ", m.texto);
-                        while let Some(f) = sacar_frase(&mut t) { s.habla.decir(&f); }
-                        if !t.trim().is_empty() { s.habla.decir(t.trim()); }
+                        s.decir_todo(&m.texto);
                     }
-                    continue;
                 }
-                "" => {}
-                _ => { s.contestar(orden, None); continue; }
+                "" => {
+                    s.habla.callar();
+                    let Some(o) = escuchar(mic, &oido)? else { break };
+                    if let Some((texto, fin, asr)) = o { s.contestar(texto, Some((fin, asr)), datos.as_ref())?; }
+                }
+                _ => s.contestar(orden, None, datos.as_ref())?,
             }
-            s.habla.callar();
-            mic.empezar();
-            let fin = leer("  GRABANDO. Enter al terminar... ");
-            let m = mic.terminar();
-            if fin.is_none() { break; }
-            (m, mic.hz)
         } else {
             // Sin sonido no hay que esperar a que acabe de sonar, solo a que quede sintetizado.
-            while !(s.habla.terminado() || mudo && s.habla.sintetizado()) { std::thread::sleep(Duration::from_millis(20)); }
+            while !(s.habla.terminado() || mudo && s.habla.sintetizado()) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             let Some(a) = wavs.pop_front() else { break };
             let w = sherpa_onnx::Wave::read(&a).ok_or_else(|| format!("no se pudo leer {a}"))?;
-            (w.samples().to_vec(), w.sample_rate() as u32)
-        };
-        let fin = Instant::now();
-        if muestras.len() < hz as usize / 2 {
-            println!("  Muy corto, no lo envío.");
-            continue;
+            if let Some((texto, fin, asr)) = entender(&oido, w.samples(), w.sample_rate() as u32)? {
+                s.contestar(texto, Some((fin, asr)), None)?;
+            }
         }
-        let t = oido.transcribir(&muestras, hz)?;
-        let asr = fin.elapsed().as_secs_f32();
-        if t.texto.is_empty() {
-            println!("  No te entendí. Acércate al micrófono y repite.");
-            continue;
-        }
-        println!("Tú: {}", t.texto);
-        if !t.dudas.is_empty() {
-            let d: Vec<_> = t.dudas.iter().map(|(p, c)| format!("{p} {c:.2}")).collect();
-            println!("  [dudas: {}]", d.join(", "));
-        }
-        s.contestar(t.texto, Some((fin, asr)));
     }
 
     s.habla.callar();
-    s.correcciones()?;
+    s.correcciones(datos.as_ref())?;
     if !s.esperas.is_empty() {
         s.esperas.sort_by(f32::total_cmp);
         println!("\nEspera hasta oír la respuesta: mediana {:.2} s, peor {:.2} s ({} turnos).",

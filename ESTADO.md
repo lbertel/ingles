@@ -17,6 +17,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Parakeet elegido como transcriptor con la voz del usuario.
 
 - [x] Prototipo de terminal (`src/main.rs`): micrófono, Parakeet, Gemma, Kokoro y correcciones al salir. El usuario lo probó el 2026-12-24: **rapidez y nivel de inglés adecuados.**
+- [x] Sesiones, errores y repaso espaciado en SQLite (`src/datos.rs`), probado con datos simulados; **falta que el usuario use el repaso con su voz.**
 
 ## Prototipo
 
@@ -27,6 +28,9 @@ target/release/ingles --mudo --wav a.wav b.wav          # medir con grabaciones,
 ```
 
 - `audio.rs` (micrófono y altavoz abiertos toda la sesión), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (cortar frases y volver pronunciable el texto), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
+- `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, `rusqlite` sin `bundled`). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; `--wav` no guarda nada.
+- Al salir se corrige frase a frase, en grupos de 10, y el usuario guarda o descarta cada corrección (puede ser un fallo de la transcripción). Al empezar se repasan hasta 5: si acierta vuelven a los 3, 7, 14, 30 y 60 días; si falla, al día siguiente.
+- Pruebas: `cargo test --release`; con los modelos de voz, `cargo test --release -- --include-ignored`.
 - Lanza `llama-server` en un puerto libre y lo cierra al salir; el sistema lo termina también si la app muere.
 
 ## Mediciones (reales)
@@ -88,7 +92,9 @@ target/release/ingles --mudo --wav a.wav b.wav          # medir con grabaciones,
 - Desde que se pulsa Enter hasta que se oye: **mediana 1,93 s, peor 2,19 s**. Transcripción 0,2-0,45 s; primera frase de Gemma a los 0,9-1,4 s; Kokoro añade 0,6-0,8 s. No incluye lo que se tarda en pulsar Enter ni la latencia del DAC. Son pocos turnos.
 - Cambiar los hilos (Gemma 4-6, Kokoro 2-6; 4 turnos cada uno) no dio diferencias claras: medianas de 2,08 a 2,26 s. Se quedan 6 y 4.
 - Arranque: 2-4 s con los modelos en la caché de memoria; en frío, sin medir. Memoria máxima: 7,8 GB `llama-server` y 1,7 GB la app.
-- Kokoro tampoco conoce «what's», los posesivos ni los números: `texto.rs` los reescribe, deletrea las siglas y avisa en pantalla de lo que no se podrá decir.
+- A Kokoro le faltan los números y muchas formas corrientes: «dogs», «wanted», «lived», «questions», «developers», «what's», posesivos. `texto.rs` escribe los números en letra, deletrea las siglas, calcula los fonemas de -s, 's, -ed e -ing a partir de la base, y avisa en pantalla de lo demás. Parakeet entiende bien las palabras calculadas, con las dos voces (3 frases).
+- Los fonemas se pasan solo cuando hacen falta: así, `sherpa-onnx` parte la frase en cada coma y alarga la pausa (~0,35 s medidos en una frase).
+- El léxico dice siempre «the» como «thee» y «a» como «ei». Sin tratar: decidirlo escuchando.
 - Fallo visto: a «She doesn't like the meeting…», fuera de contexto, el profesor pidió repetir. Y las correcciones a veces cambian lo mal transcrito, no lo mal dicho («computer science five years»).
 
 **Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
@@ -121,7 +127,7 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-1. Confirmar con el usuario las propuestas de `FUNCIONALIDADES.md` y empezar el núcleo: sesiones, errores y repaso espaciado (SQLite).
+1. Que el usuario use el guardado y el repaso un par de días. Después: situaciones (presentarse, reuniones, entrevista completa) y prueba de nivel.
 2. Preguntar si el micrófono corta el principio o el final de las frases (no lo ha comentado).
 3. Ampliar `datos/lexico-extra.txt` con lo que avise el prototipo.
 4. Implementar `Profesor` con `agy`.

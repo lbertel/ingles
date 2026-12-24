@@ -64,6 +64,9 @@ impl Oido {
 
 struct Pedido {
     texto: String,
+    /// Solo si hay palabras que Kokoro no conoce: con fonemas, sherpa-onnx parte la frase
+    /// en cada coma y alarga la pausa.
+    fonemas: Option<Vec<String>>,
     voz: i32,
     turno: usize,
 }
@@ -125,7 +128,12 @@ impl Habla {
                 if t.load(SeqCst) == p.turno {
                     let audio = tts.generate_with_config(
                         &p.texto,
-                        &GenerationConfig { sid: p.voz, speed: 1.0, ..Default::default() },
+                        &GenerationConfig {
+                            sid: p.voz,
+                            speed: 1.0,
+                            tokens: p.fonemas.map(|f| vec![f]),
+                            ..Default::default()
+                        },
                         Some(move |_: &[f32], _: f32| vigente.load(SeqCst) == p.turno),
                     );
                     match audio {
@@ -145,7 +153,8 @@ impl Habla {
         let (texto, faltan) = self.lexico.preparar(frase);
         if !texto.is_empty() {
             self.faltan.fetch_add(1, SeqCst);
-            let p = Pedido { texto, voz: VOCES[self.voz].1, turno: self.turno.load(SeqCst) };
+            let fonemas = (!self.lexico.completo(&texto)).then(|| self.lexico.fonemas(&texto));
+            let p = Pedido { texto, fonemas, voz: VOCES[self.voz].1, turno: self.turno.load(SeqCst) };
             let _ = self.pedidos.as_ref().unwrap().send(p);
         }
         faltan
@@ -161,6 +170,10 @@ impl Habla {
         self.sintetizado() && self.altavoz.vacio()
     }
 
+    pub fn esperar(&self) {
+        while !self.terminado() { std::thread::sleep(std::time::Duration::from_millis(20)); }
+    }
+
     pub fn sintetizado(&self) -> bool {
         self.faltan.load(SeqCst) == 0
     }
@@ -171,5 +184,44 @@ impl Drop for Habla {
         self.callar();
         self.pedidos.take();
         if let Some(h) = self.hilo.take() { let _ = h.join(); }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Necesita el modelo: cargo test --release -- --ignored
+    #[test]
+    #[ignore]
+    fn con_fonemas_dura_lo_mismo() {
+        let m = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".local/share/ingles/modelos");
+        let Kokoro(tts, lexico) = Kokoro::cargar(&m).unwrap();
+        for t in ["What kind of computer work do you do?", "I use GitHub at work!"] {
+            let di = |tokens| {
+                let c = GenerationConfig { sid: 3, speed: 1.0, tokens, ..Default::default() };
+                tts.generate_with_config(t, &c, None::<fn(&[f32], f32) -> bool>).unwrap().samples().to_vec()
+            };
+            let (a, b) = (di(None), di(Some(vec![lexico.fonemas(t)])));
+            // No son idénticos: con fonemas, sherpa-onnx añade una marca al principio y al final.
+            assert!(a.len().abs_diff(b.len()) * 50 < a.len(), "{t}: {} y {} muestras", a.len(), b.len());
+        }
+    }
+
+    /// Parakeet escucha a Kokoro decir palabras que no están en su léxico.
+    #[test]
+    #[ignore]
+    fn se_entienden_las_formas_calculadas() {
+        let m = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".local/share/ingles/modelos");
+        let (Kokoro(tts, lexico), oido) = (Kokoro::cargar(&m).unwrap(), Oido::cargar(&m).unwrap());
+        for t in ["The developers wanted to ask two questions.", "They deployed the server and talked about hobbies.", "What's your dog's name?"] {
+            assert!(!lexico.completo(t));
+            for (_, sid) in VOCES {
+                let c = GenerationConfig { sid, speed: 1.0, tokens: Some(vec![lexico.fonemas(t)]), ..Default::default() };
+                let a = tts.generate_with_config(t, &c, None::<fn(&[f32], f32) -> bool>).unwrap();
+                let r = oido.transcribir(a.samples(), a.sample_rate() as u32).unwrap().texto;
+                assert_eq!(crate::texto::comparable(&r), crate::texto::comparable(t));
+            }
+        }
     }
 }

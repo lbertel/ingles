@@ -1,0 +1,146 @@
+//! Sesiones, errores y repaso espaciado en SQLite. Nunca se guarda audio.
+use crate::Res;
+use rusqlite::{Connection, params};
+use std::{cell::Cell, path::Path};
+
+/// Días hasta el repaso siguiente según los aciertos seguidos.
+const DIAS: [i64; 6] = [1, 3, 7, 14, 30, 60];
+
+pub struct Error {
+    pub id: i64,
+    pub dicho: String,
+    pub correcto: String,
+    aciertos: i64,
+}
+
+pub struct Datos {
+    db: Connection,
+    /// Se crea con el primer turno, para no llenar la base de sesiones vacías.
+    sesion: Cell<Option<i64>>,
+}
+
+impl Datos {
+    pub fn abrir(ruta: &Path) -> Res<Self> {
+        let db = Connection::open(ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
+        Self::preparar(db)
+    }
+
+    fn preparar(db: Connection) -> Res<Self> {
+        db.pragma_update(None, "foreign_keys", true)?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |f| f.get(0))?;
+        match version {
+            0 => db.execute_batch(
+                "BEGIN;
+                CREATE TABLE sesiones(
+                    id INTEGER PRIMARY KEY,
+                    inicio TEXT NOT NULL DEFAULT (datetime('now')),
+                    fin TEXT NOT NULL DEFAULT (datetime('now')));
+                CREATE TABLE turnos(
+                    id INTEGER PRIMARY KEY,
+                    sesion INTEGER NOT NULL REFERENCES sesiones(id),
+                    usuario TEXT NOT NULL,
+                    profesor TEXT NOT NULL);
+                CREATE TABLE errores(
+                    id INTEGER PRIMARY KEY,
+                    sesion INTEGER REFERENCES sesiones(id),
+                    dicho TEXT NOT NULL,
+                    correcto TEXT NOT NULL UNIQUE,
+                    aciertos INTEGER NOT NULL DEFAULT 0,
+                    fallos INTEGER NOT NULL DEFAULT 0,
+                    toca TEXT NOT NULL DEFAULT (date('now','localtime')));
+                PRAGMA user_version = 1;
+                COMMIT;",
+            )?,
+            1 => {}
+            v => return Err(format!("la base de datos es de una versión más nueva ({v})").into()),
+        }
+        Ok(Self { db, sesion: Cell::new(None) })
+    }
+
+    pub fn guardar_turno(&self, usuario: &str, profesor: &str) -> Res<()> {
+        let id = match self.sesion.get() {
+            Some(id) => id,
+            None => {
+                self.db.execute("INSERT INTO sesiones DEFAULT VALUES", [])?;
+                self.db.last_insert_rowid()
+            }
+        };
+        self.sesion.set(Some(id));
+        self.db.execute("INSERT INTO turnos(sesion, usuario, profesor) VALUES (?, ?, ?)", params![id, usuario, profesor])?;
+        self.db.execute("UPDATE sesiones SET fin = datetime('now') WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    /// Un error repetido no se duplica: vuelve a empezar su repaso.
+    pub fn guardar_error(&self, dicho: &str, correcto: &str) -> Res<()> {
+        self.db.execute(
+            "INSERT INTO errores(sesion, dicho, correcto) VALUES (?, ?, ?)
+             ON CONFLICT(correcto) DO UPDATE SET dicho = excluded.dicho, sesion = excluded.sesion,
+                 aciertos = 0, fallos = fallos + 1, toca = excluded.toca",
+            params![self.sesion.get(), dicho, correcto],
+        )?;
+        Ok(())
+    }
+
+    pub fn pendientes(&self, maximo: i64) -> Res<Vec<Error>> {
+        let mut q = self.db.prepare(
+            "SELECT id, dicho, correcto, aciertos FROM errores
+             WHERE toca <= date('now','localtime') ORDER BY toca, id LIMIT ?",
+        )?;
+        let v = q.query_map([maximo], |f| {
+            Ok(Error { id: f.get(0)?, dicho: f.get(1)?, correcto: f.get(2)?, aciertos: f.get(3)? })
+        })?.collect::<Result<_, _>>()?;
+        Ok(v)
+    }
+
+    /// Apunta el resultado y devuelve en cuántos días vuelve a tocar.
+    pub fn repasado(&self, e: &Error, bien: bool) -> Res<i64> {
+        let dias = if bien { DIAS[(e.aciertos as usize + 1).min(DIAS.len() - 1)] } else { DIAS[0] };
+        self.db.execute(
+            "UPDATE errores SET aciertos = ?, fallos = fallos + ?,
+                 toca = date('now', 'localtime', ? || ' days') WHERE id = ?",
+            params![if bien { e.aciertos + 1 } else { 0 }, !bien, format!("+{dias}"), e.id],
+        )?;
+        Ok(dias)
+    }
+
+    pub fn borrar_error(&self, id: i64) -> Res<()> {
+        self.db.execute("DELETE FROM errores WHERE id = ?", [id])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn repaso_espaciado() {
+        let d = Datos::preparar(Connection::open_in_memory().unwrap()).unwrap();
+        d.guardar_turno("I has a dog", "Nice!").unwrap();
+        d.guardar_error("I has a dog", "I have a dog").unwrap();
+        let mut dias = Vec::new();
+        for bien in [true, true, false, true] {
+            let e = d.pendientes(5).unwrap().pop().expect("debe tocar hoy");
+            dias.push(d.repasado(&e, bien).unwrap());
+            assert!(d.pendientes(5).unwrap().is_empty(), "ya no toca hoy");
+            d.db.execute("UPDATE errores SET toca = date('now','localtime')", []).unwrap();
+        }
+        assert_eq!(dias, [3, 7, 1, 3]);
+        // Repetir el error no lo duplica y lo devuelve al principio.
+        d.guardar_error("I haves a dog", "I have a dog").unwrap();
+        let p = d.pendientes(5).unwrap();
+        assert_eq!((p.len(), p[0].aciertos, &*p[0].dicho), (1, 0, "I haves a dog"));
+        d.borrar_error(p[0].id).unwrap();
+        assert!(d.pendientes(5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn se_conserva_al_reabrir() {
+        let ruta = std::env::temp_dir().join(format!("ingles-prueba-{}.db", std::process::id()));
+        Datos::abrir(&ruta).unwrap().guardar_error("a", "b").unwrap();
+        let n = Datos::abrir(&ruta).unwrap().pendientes(5).unwrap().len();
+        std::fs::remove_file(&ruta).unwrap();
+        assert_eq!(n, 1);
+    }
+}

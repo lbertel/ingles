@@ -1,6 +1,6 @@
 //! Preparar el texto del profesor para que Kokoro lo diga entero.
 //! Kokoro se salta sin avisar las palabras que no están en su léxico.
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 const ABREVIATURAS: [&str; 7] = ["Mr.", "Mrs.", "Ms.", "Dr.", "e.g.", "i.e.", "vs."];
 
@@ -50,19 +50,112 @@ fn numero(n: u64) -> String {
     }
 }
 
-pub struct Lexico(HashSet<String>);
+/// Todas las frases de un texto.
+pub fn frases(texto: &str) -> Vec<String> {
+    let mut resto = format!("{} ", texto.trim());
+    let mut v = Vec::new();
+    while let Some(f) = sacar_frase(&mut resto) { v.push(f); }
+    if !resto.trim().is_empty() { v.push(resto.trim().to_owned()); }
+    v
+}
+
+/// Las palabras sin mayúsculas ni signos, con contracciones abiertas y números en letra:
+/// dos frases que solo difieren en eso son la misma.
+pub fn comparable(texto: &str) -> Vec<String> {
+    let mut s = texto.to_lowercase().replace('’', "'").replace('-', " ");
+    for (a, b) in [("won't", "will not"), ("can't", "cannot"), ("n't", " not"), ("'m", " am"),
+        ("'re", " are"), ("'ve", " have"), ("'ll", " will"), ("it's", "it is")] {
+        s = s.replace(a, b);
+    }
+    s.split_whitespace()
+        .map(|p| p.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|p| !p.is_empty())
+        .flat_map(|p| match p.replace(',', "").parse() {
+            Ok(n) => numero(n).split(' ').map(String::from).collect(),
+            Err(_) => vec![p.to_owned()],
+        })
+        .collect()
+}
+
+/// Palabra en minúsculas y sus fonemas separados por espacios.
+pub struct Lexico(HashMap<Box<str>, Box<str>>);
 
 impl Lexico {
-    /// Cada línea es una palabra seguida de sus fonemas.
+    /// Cada línea es una palabra seguida de sus fonemas. Si se repite, vale la última.
     pub fn nuevo<'a>(archivos: impl IntoIterator<Item = &'a str>) -> Self {
         Self(
             archivos.into_iter().flat_map(str::lines)
-                .filter_map(|l| l.split_whitespace().next()).map(str::to_lowercase).collect(),
+                .filter_map(|l| l.trim().split_once(' '))
+                .map(|(p, f)| (p.to_lowercase().into(), f.trim().into())).collect(),
         )
     }
 
     fn tiene(&self, p: &str) -> bool {
-        self.0.contains(&p.to_lowercase())
+        self.fonemas_de(p).is_some()
+    }
+
+    /// Del léxico o, si es una forma regular (-s, 's, -ed, -ing), a partir de su base:
+    /// a Kokoro le faltan muchas corrientes, como «dogs», «wanted» o «lived».
+    fn fonemas_de(&self, p: &str) -> Option<String> {
+        let p = p.to_lowercase();
+        if let Some(f) = self.0.get(&*p) { return Some(f.to_string()); }
+        // La base más probable va primero: «hoped» viene de «hope», no de «hop».
+        let base = |raiz: &str, finales: &[&str]| {
+            let doble = {
+                let mut c = raiz.chars().rev();
+                c.next().filter(|x| c.next() == Some(*x)).map(|x| raiz[..raiz.len() - x.len_utf8()].to_owned())
+            };
+            finales.iter().map(|f| format!("{raiz}{f}")).chain(doble)
+                .filter(|b| b.len() > 1).find_map(|b| self.0.get(&*b))
+        };
+        let ultimo = |f: &str| f.rsplit(' ').next().unwrap_or("").to_owned();
+        let silbante = |x: &str| ["s", "z", "ʃ", "ʒ", "ʧ", "ʤ"].contains(&x);
+        let sorda = |x: &str| ["p", "t", "k", "f", "θ", "s", "ʃ", "ʧ"].contains(&x);
+        let con_s = |f: &str| {
+            let u = ultimo(f);
+            format!("{f} {}", if silbante(&u) { "ᵻ z" } else if sorda(&u) { "s" } else { "z" })
+        };
+        if let Some(b) = p.strip_suffix("'s") { return self.fonemas_de(b).map(|f| con_s(&f)); }
+        if let Some(b) = p.strip_suffix('\'') { return self.fonemas_de(b); }
+        if let Some(f) = p.strip_suffix("ies").and_then(|b| base(b, &["y"]))
+            .or_else(|| p.strip_suffix('s').filter(|b| !b.ends_with('s')).and_then(|b| self.0.get(b)))
+            .or_else(|| p.strip_suffix("es").and_then(|b| self.0.get(b)))
+        {
+            return Some(con_s(f));
+        }
+        if let Some(f) = p.strip_suffix("ied").and_then(|b| base(b, &["y"]))
+            .or_else(|| p.strip_suffix("ed").and_then(|b| base(b, &["e", ""])))
+        {
+            let u = ultimo(f);
+            let fin = if u == "t" || u == "d" { "ᵻ d" } else if sorda(&u) { "t" } else { "d" };
+            return Some(format!("{f} {fin}"));
+        }
+        p.strip_suffix("ing").and_then(|b| base(b, &["e", ""])).map(|f| format!("{f} ɪ ŋ"))
+    }
+
+    /// Kokoro sabe decir por sí mismo todas las palabras del texto que da `preparar`.
+    pub fn completo(&self, preparado: &str) -> bool {
+        preparado.split_whitespace()
+            .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+            .all(|p| p.is_empty() || self.0.contains_key(&*p))
+    }
+
+    /// Los símbolos que Kokoro espera, a partir del texto que da `preparar`.
+    pub fn fonemas(&self, preparado: &str) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        for trozo in preparado.split_whitespace() {
+            let nucleo = trozo.trim_matches(|c: char| !c.is_alphanumeric());
+            let (ini, fin) = match trozo.find(nucleo) {
+                Some(i) if !nucleo.is_empty() => (&trozo[..i], &trozo[i + nucleo.len()..]),
+                _ => ("", trozo),
+            };
+            let signos = |s: &str| s.chars().filter(|c| ",.!?:;\"()".contains(*c)).map(String::from).collect::<Vec<_>>();
+            if !v.is_empty() { v.push(" ".into()); }
+            v.extend(signos(ini));
+            if let Some(f) = self.fonemas_de(nucleo) { v.extend(f.split(' ').map(String::from)); }
+            v.extend(signos(fin));
+        }
+        v
     }
 
     /// Devuelve el texto pronunciable y las palabras que no se podrán decir.
@@ -96,18 +189,6 @@ impl Lexico {
         }
         if self.tiene(p) { return Some(p.to_owned()); }
         if let Ok(n) = p.replace(',', "").parse() { return Some(numero(n)); }
-        if let Some(base) = p.strip_suffix("'s") {
-            let b = base.to_lowercase();
-            if ["what", "who", "where", "when", "how", "why", "there", "here", "that"].contains(&&*b) {
-                return Some(format!("{base} is"));
-            }
-            // El posesivo suena igual que el plural.
-            let plurales = [
-                format!("{b}s"), format!("{b}es"),
-                b.strip_suffix('y').map(|r| format!("{r}ies")).unwrap_or_default(),
-            ];
-            return plurales.into_iter().find(|x| self.tiene(x));
-        }
         // well-known, 24/7, TypeScript, Python3
         let mut partes = vec![String::new()];
         let mut antes = ' ';
@@ -142,11 +223,32 @@ mod pruebas {
     }
 
     #[test]
+    fn comparar() {
+        assert_eq!(comparable("It's 8, isn’t it?"), comparable("it is eight is not it"));
+        assert_ne!(comparable("I have worked"), comparable("I worked"));
+        assert_eq!(super::frases("Yes. I am Luis"), ["Yes.", "I am Luis"]);
+    }
+
+    #[test]
+    fn formas_regulares() {
+        let l = Lexico::nuevo(["dog d ɡ\nhope h p\nhop h ɑ p\nwant w t\nbox b s\nstudy s i\nlive l v\nwhat w t\nclass k s\nstop s p"]);
+        for (p, f) in [("dogs", "d ɡ z"), ("Dog's", "d ɡ z"), ("hoped", "h p t"), ("hopped", "h ɑ p t"),
+            ("wanted", "w t ᵻ d"), ("boxes", "b s ᵻ z"), ("studies", "s i z"), ("studied", "s i d"),
+            ("lived", "l v d"), ("living", "l v ɪ ŋ"), ("what's", "w t s"), ("stopping", "s p ɪ ŋ"),
+            ("classes", "k s ᵻ z")] {
+            assert_eq!(l.fonemas_de(p).as_deref(), Some(f), "{p}");
+        }
+        assert!(l.completo("Live, dog!") && !l.completo("live dogs"));
+        assert_eq!(l.fonemas_de("zings"), None);
+        assert_eq!(l.fonemas("Dogs, live!").join("|"), "d|ɡ|z|,| |l|v|!");
+    }
+
+    #[test]
     fn pronunciable() {
-        let l = Lexico::nuevo(["what w\nis i\nit i\nthe t\ncompanies c\nwell w\nknown k\ntype t\nscript s\ngithub g\nin i"]);
+        let l = Lexico::nuevo(["what w\nis i\nit i\nthe t\ncompany c\nwell w\nknown k\ntype t\nscript s\ngithub g\nin i"]);
         let di = |t: &str| l.preparar(t);
-        assert_eq!(di("What’s the AWS?").0, "What is the A W S?");
-        assert_eq!(di("the company's IT, it").0, "the companies I T, it");
+        assert_eq!(di("What’s the AWS?").0, "What's the A W S?");
+        assert_eq!(di("the company's IT, it").0, "the company's I T, it");
         assert_eq!(di("well-known TypeScript in 2024").0,
             "well known type script in two thousand twenty four".replace("type script", "Type Script"));
         assert_eq!(di("**GitHub** - 1,500 APIs").0, "GitHub- one thousand five hundred A P I");

@@ -50,6 +50,6 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 1. ~~Medir el modelo local frente a `agy`~~ (hecho el 2026-12-24, ver `ESTADO.md`).
 2. Prototipo de terminal: micrófono, texto, respuesta y voz (hecho, medido y aprobado por el usuario el 2026-12-24).
 3. Completar esta especificación con lo aprendido.
-4. Núcleo: sesiones, errores y repaso espaciado (SQLite).
+4. Núcleo: sesiones, errores y repaso espaciado con SQLite (primera versión el 2026-12-24).
 5. Interfaz egui.
 6. Lecciones y prueba de nivel.
