@@ -115,6 +115,15 @@ impl Kokoro {
         Ok(Self(tts.ok_or_else(|| format!("no se pudo cargar Kokoro de {}", dir.display()))?, palabras))
     }
 
+    /// Muestras, frecuencia y palabras que no se pueden decir. Para las pruebas de contenido.
+    pub fn sintetizar(&self, frase: &str, sid: i32) -> (Vec<f32>, u32, Vec<String>) {
+        let (texto, faltan) = self.1.preparar(frase);
+        let tokens = (!self.1.completo(&texto)).then(|| vec![self.1.fonemas(&texto)]);
+        let c = GenerationConfig { sid, speed: 1.0, tokens, ..Default::default() };
+        let audio = self.0.generate_with_config(&texto, &c, None::<fn(&[f32], f32) -> bool>);
+        (audio.map(|a| a.samples().to_vec()).unwrap_or_default(), self.hz(), faltan)
+    }
+
     pub fn hz(&self) -> u32 {
         self.0.sample_rate() as u32
     }

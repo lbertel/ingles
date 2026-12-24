@@ -2,7 +2,7 @@
 //! Uso: cargo run --release --example capturas <carpeta> [zoom]
 //! No carga modelos ni toca los datos del usuario.
 use eframe::egui;
-use ingles::{datos::Datos, gui::App, nucleo::{Estado::*, Evento, Evento::*}, situaciones::situacion};
+use ingles::{datos::Datos, gui::App, lecciones::LECCIONES, nucleo::{Estado::*, Evento, Evento::*}, situaciones::situacion};
 use std::{path::PathBuf, sync::mpsc::channel, time::{Duration, Instant}};
 
 type Escena = (&'static str, fn(&mut App));
@@ -15,7 +15,7 @@ fn varios(a: &mut App, e: impl IntoIterator<Item = Evento>) {
     e.into_iter().for_each(|e| a.recibir(e));
 }
 
-const ESCENAS: [Escena; 11] = [
+const ESCENAS: [Escena; 15] = [
     ("01-inicio-cargando", |_| {}),
     ("02-inicio", |a| a.recibir(Listo(2.0))),
     ("03-charla-empezando", |a| a.conversar(situacion("presentarse").unwrap())),
@@ -36,6 +36,10 @@ const ESCENAS: [Escena; 11] = [
     ])),
     ("10-repaso", |a| { a.recibir(Estado(Libre)); a.repasar(); }),
     ("11-repaso-fallo", |a| a.recibir(tu("I work with computers since five years"))),
+    ("12-leccion", |a| a.leccion(&LECCIONES[1])),
+    ("13-ejercicio", |a| { a.paso_siguiente(); a.paso_siguiente(); a.paso_siguiente(); }),
+    ("14-ejercicio-fallo", |a| a.recibir(tu("I has two brother"))),
+    ("15-lecciones", |a| a.ver_lecciones()),
 ];
 
 struct Fotos {
@@ -78,6 +82,7 @@ fn main() -> eframe::Result {
     let datos = Datos::abrir(&base).unwrap();
     datos.guardar_error("I work with computers since five years.", "I have worked with computers for five years.").unwrap();
     datos.guardar_error("She don't like it.", "She doesn't like it.").unwrap();
+    datos.guardar_leccion("a1-ser", 5, 6).unwrap();
     datos.guardar_turno("presentarse", "Hi", "Hello").unwrap();
     let opciones = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_app_id("ingles-capturas").with_inner_size([900.0, 780.0]),

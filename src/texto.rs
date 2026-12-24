@@ -1,6 +1,6 @@
 //! Preparar el texto del profesor para que Kokoro lo diga entero.
 //! Kokoro se salta sin avisar las palabras que no están en su léxico.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const ABREVIATURAS: [&str; 7] = ["Mr.", "Mrs.", "Ms.", "Dr.", "e.g.", "i.e.", "vs."];
 
@@ -50,6 +50,24 @@ fn numero(n: u64) -> String {
     }
 }
 
+/// `dicho` es la misma frase que `esperado`, aunque el transcriptor escriba la hora
+/// en cifras: «630», «6.30» o «6:30» por «six thirty», «8:00» por «eight».
+pub fn coincide(esperado: &str, dicho: &str) -> bool {
+    let e = comparable(esperado).concat();
+    let hora = |p: &str| {
+        let n = p.trim_matches(|c: char| !c.is_alphanumeric());
+        let cifras = n.replacen([':', '.'], "", 1);
+        if (3..=4).contains(&cifras.len()) && cifras.bytes().all(|b| b.is_ascii_digit()) {
+            match cifras.split_at(cifras.len() - 2) {
+                (h, "00") => h.to_owned(),
+                (h, m) => format!("{h} {m}"),
+            }
+        } else { p.to_owned() }
+    };
+    e == comparable(dicho).concat()
+        || e == comparable(&dicho.split_whitespace().map(hora).collect::<Vec<_>>().join(" ")).concat()
+}
+
 /// Todas las frases de un texto.
 pub fn frases(texto: &str) -> Vec<String> {
     let mut resto = format!("{} ", texto.trim());
@@ -88,9 +106,11 @@ pub fn cambios<'a>(a: &str, b: &'a str) -> Vec<(&'a str, bool)> {
 /// Las palabras sin mayúsculas ni signos, con contracciones abiertas y números en letra:
 /// dos frases que solo difieren en eso son la misma.
 pub fn comparable(texto: &str) -> Vec<String> {
-    let mut s = texto.to_lowercase().replace('’', "'").replace('-', " ");
+    let mut s = texto.to_lowercase().replace('’', "'").replace(['-', ':'], " ");
     for (a, b) in [("won't", "will not"), ("can't", "cannot"), ("n't", " not"), ("'m", " am"),
-        ("'re", " are"), ("'ve", " have"), ("'ll", " will"), ("it's", "it is")] {
+        ("'re", " are"), ("'ve", " have"), ("'ll", " will"), ("'d", " would"),
+        ("it's", "it is"), ("he's", "he is"), ("what's", "what is"), ("that's", "that is"), ("there's", "there is"),
+        ("where's", "where is"), ("who's", "who is"), ("how's", "how is")] {
         s = s.replace(a, b);
     }
     s.split_whitespace()
@@ -98,22 +118,26 @@ pub fn comparable(texto: &str) -> Vec<String> {
         .filter(|p| !p.is_empty())
         .flat_map(|p| match p.replace(',', "").parse() {
             Ok(n) => numero(n).split(' ').map(String::from).collect(),
+            // Suenan igual y el transcriptor escribe la primera.
+            Err(_) if p == "columbia" => vec!["colombia".into()],
             Err(_) => vec![p.to_owned()],
         })
         .collect()
 }
 
-/// Palabra en minúsculas y sus fonemas separados por espacios.
-pub struct Lexico(HashMap<Box<str>, Box<str>>);
+/// Palabra en minúsculas y sus fonemas separados por espacios; y las palabras que un archivo
+/// posterior corrigió, que Kokoro por sí solo diría mal (como «live»).
+pub struct Lexico(HashMap<Box<str>, Box<str>>, HashSet<Box<str>>);
 
 impl Lexico {
     /// Cada línea es una palabra seguida de sus fonemas. Si se repite, vale la última.
     pub fn nuevo<'a>(archivos: impl IntoIterator<Item = &'a str>) -> Self {
-        Self(
-            archivos.into_iter().flat_map(str::lines)
-                .filter_map(|l| l.trim().split_once(' '))
-                .map(|(p, f)| (p.to_lowercase().into(), f.trim().into())).collect(),
-        )
+        let (mut lexico, mut corregidas) = (HashMap::new(), HashSet::new());
+        for (p, f) in archivos.into_iter().flat_map(str::lines).filter_map(|l| l.trim().split_once(' ')) {
+            let p: Box<str> = p.to_lowercase().into();
+            if lexico.insert(p.clone(), f.trim().into()).is_some() { corregidas.insert(p); }
+        }
+        Self(lexico, corregidas)
     }
 
     fn tiene(&self, p: &str) -> bool {
@@ -163,7 +187,7 @@ impl Lexico {
     pub fn completo(&self, preparado: &str) -> bool {
         preparado.split_whitespace()
             .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
-            .all(|p| p.is_empty() || self.0.contains_key(&*p))
+            .all(|p| p.is_empty() || self.0.contains_key(&*p) && !self.1.contains(&*p))
     }
 
     /// Los símbolos que Kokoro espera, a partir del texto que da `preparar`.
@@ -260,6 +284,10 @@ mod pruebas {
     #[test]
     fn comparar() {
         assert_eq!(comparable("It's 8, isn’t it?"), comparable("it is eight is not it"));
+        assert_eq!(comparable("She's home at 7:30, I'd say"), comparable("she is home at seven thirty i would say"));
+        assert!(coincide("I wake up at six thirty.", "I wake up at 630.") && coincide("in 2019", "in 2019."));
+        assert!(coincide("at six thirty", "at 6.30.") && coincide("It is eight", "it's 8:00"));
+        assert!(coincide("I am from Colombia", "I'm from Columbia.") && !coincide("at six", "at 7"));
         assert_ne!(comparable("I have worked"), comparable("I worked"));
         assert_eq!(super::frases("Yes. I am Luis"), ["Yes.", "I am Luis"]);
     }
@@ -273,6 +301,8 @@ mod pruebas {
             ("classes", "k s ᵻ z")] {
             assert_eq!(l.fonemas_de(p).as_deref(), Some(f), "{p}");
         }
+        let corregido = Lexico::nuevo(["live l I v", "live l ɪ v"]);
+        assert!(!corregido.completo("live") && corregido.fonemas("live").concat() == "lɪv");
         assert!(l.completo("Live, dog!") && !l.completo("live dogs"));
         assert_eq!(l.fonemas_de("zings"), None);
         assert_eq!(l.fonemas("Dogs, live!").join("|"), "d|ɡ|z|,| |l|v|!");

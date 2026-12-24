@@ -53,5 +53,5 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 4. Núcleo: sesiones, errores y repaso espaciado con SQLite (primera versión el 2026-12-24).
 5. Interfaz egui (primera versión el 2026-12-24).
 6. Niveles de A1 a C1 (primera versión el 2026-12-24).
-7. Lecciones por nivel, empezando por A1 y A2.
+7. Lecciones por nivel (A1 y A2, primera versión el 2026-12-24).
 8. Prueba de nivel y progreso.

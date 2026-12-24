@@ -4,10 +4,11 @@ mod tema;
 
 use crate::{
     datos::{Datos, Error},
+    lecciones::{self, Ejercicio, Leccion},
     niveles::{INICIAL, NIVELES, posicion},
     nucleo::{Estado, Evento, Nucleo, Orden},
     situaciones::{SITUACIONES, Situacion, del_nivel},
-    texto::{cambios, comparable},
+    texto::{cambios, coincide},
     voz::VOCES,
 };
 use eframe::egui::{
@@ -16,7 +17,7 @@ use eframe::egui::{
     UiBuilder, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use paleta::Palette;
-use std::{sync::mpsc::Receiver, time::{Duration, Instant}};
+use std::{collections::HashMap, sync::mpsc::Receiver, time::{Duration, Instant}};
 use tema::{Tonos, color_suave, principal, suave};
 
 /// Ancho cómodo de lectura.
@@ -45,7 +46,24 @@ struct Repaso {
     aciertos: usize,
 }
 
+struct Clase {
+    l: &'static Leccion,
+    /// 0 es la explicación; luego un paso por ejercicio, y el resumen.
+    paso: usize,
+    /// Lo que dijo y la respuesta aceptada con la que coincide.
+    respuesta: Option<(String, Option<&'static str>)>,
+    guardar: bool,
+    aciertos: usize,
+}
+
+impl Clase {
+    fn ejercicio(&self) -> Option<&'static Ejercicio> {
+        self.l.ejercicios.get(self.paso.checked_sub(1)?)
+    }
+}
+
 enum Pantalla {
+    Leccion(Clase),
     Inicio,
     Charla,
     Correcciones,
@@ -67,6 +85,9 @@ pub struct App {
     voz: usize,
     /// Posición en `NIVELES`.
     nivel: usize,
+    /// El inicio muestra las lecciones en vez de las situaciones.
+    ver_lecciones: bool,
+    hechas: HashMap<String, (i64, i64)>,
     pendientes: i64,
     /// Sesiones de cada situación, en el orden de `SITUACIONES`.
     veces: Vec<i64>,
@@ -107,6 +128,8 @@ impl App {
             aviso: None,
             voz: 0,
             nivel: INICIAL,
+            ver_lecciones: false,
+            hechas: HashMap::new(),
             pendientes: 0,
             veces: vec![0; SITUACIONES.len()],
             situacion: &SITUACIONES[0],
@@ -160,6 +183,7 @@ impl App {
         }) {
             (self.pendientes, self.veces) = (p, v);
         }
+        if let Some(h) = self.con_datos(|d| d.lecciones()) { self.hechas = h; }
     }
 
     // --- Lo que llega del núcleo ---
@@ -180,10 +204,17 @@ impl App {
                 self.aviso = None;
                 if let Pantalla::Repaso(r) = &mut self.pantalla {
                     let Some(f) = r.frases.get(r.i).filter(|_| r.respuesta.is_none()) else { return };
-                    let bien = comparable(&t).concat() == comparable(&f.correcto).concat();
+                    let bien = coincide(&f.correcto, &t);
                     let correcto = f.correcto.clone();
                     r.respuesta = Some((t, bien));
                     self.pedir(Orden::Decir(correcto));
+                } else if let Pantalla::Leccion(c) = &mut self.pantalla {
+                    let Some(e) = c.ejercicio().filter(|_| c.respuesta.is_none()) else { return };
+                    let acierto = e.acierto(&t);
+                    // Al repetir, un fallo suele ser de la transcripción: no se guarda si no se pide.
+                    c.guardar = matches!(e, Ejercicio::Decir(..));
+                    c.respuesta = Some((t, acierto));
+                    self.pedir(Orden::Decir(acierto.unwrap_or(e.modelo()).into()));
                 } else if charla {
                     self.burbujas.push(Burbuja { mia: true, texto: t });
                 }
@@ -252,6 +283,32 @@ impl App {
         self.pedir(Orden::Repasar);
     }
 
+    pub fn leccion(&mut self, l: &'static Leccion) {
+        (self.escrito, self.aviso) = (None, None);
+        self.pantalla = Pantalla::Leccion(Clase { l, paso: 0, respuesta: None, guardar: false, aciertos: 0 });
+    }
+
+    /// Pasa al ejercicio siguiente o al resumen.
+    pub fn paso_siguiente(&mut self) {
+        let Pantalla::Leccion(c) = &mut self.pantalla else { return };
+        c.paso += 1;
+        c.respuesta = None;
+        let (l, paso, aciertos, ejercicio) = (c.l, c.paso, c.aciertos, c.ejercicio());
+        self.aviso = None;
+        if self.escrito.is_some() { (self.escrito, self.enfocar) = (Some(String::new()), true); }
+        self.pedir(Orden::Callar);
+        match ejercicio {
+            Some(e) => {
+                if paso == 1 { self.pedir(Orden::Repasar); }
+                if let Ejercicio::Repetir(f) = e { self.pedir(Orden::Decir((*f).into())); }
+            }
+            None => {
+                self.pedir(Orden::Dejar);
+                self.con_datos(|d| d.guardar_leccion(l.clave, aciertos, l.ejercicios.len()));
+            }
+        }
+    }
+
     pub fn terminar(&mut self) {
         self.aviso = None;
         if !self.burbujas.iter().any(|b| b.mia) { return self.inicio(); }
@@ -259,6 +316,11 @@ impl App {
         (self.revisando, self.revisado, self.sin_revisar) = (None, false, 0);
         self.correcciones.clear();
         self.pedir(Orden::Corregir);
+    }
+
+    pub fn ver_lecciones(&mut self) {
+        self.ver_lecciones = true;
+        self.inicio();
     }
 
     fn inicio(&mut self) {
@@ -320,6 +382,15 @@ impl App {
             ui.add_space(8.0);
         }
 
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (lecciones, texto) in [(false, "Conversar"), (true, "Lecciones")] {
+                if ui.selectable_label(self.ver_lecciones == lecciones, texto).clicked() { self.ver_lecciones = lecciones; }
+            }
+        });
+        ui.add_space(4.0);
+        if self.ver_lecciones { return self.lista_lecciones(ui); }
+
         let hueco = 12.0;
         let columnas = if ui.available_width() >= 620.0 { 2 } else { 1 };
         let ancho = (ui.available_width() - hueco * (columnas - 1) as f32) / columnas as f32;
@@ -330,7 +401,13 @@ impl App {
                 ui.spacing_mut().item_spacing.x = hueco;
                 for s in grupo {
                     let i = SITUACIONES.iter().position(|x| x.clave == s.clave).unwrap();
-                    if tarjeta_situacion(ui, s, self.veces[i], ancho) { elegida = Some(*s); }
+                    let mut pie = match s.turnos() { 0 => "Sin límite".to_owned(), n => format!("{n} respuestas") };
+                    match self.veces[i] {
+                        0 => {}
+                        1 => pie.push_str("  ·  Practicada 1 vez"),
+                        n => pie.push_str(&format!("  ·  Practicada {n} veces")),
+                    }
+                    if tarjeta_boton(ui, s.nombre, s.descripcion, &pie, false, ancho) { elegida = Some(*s); }
                 }
             });
             ui.add_space(4.0);
@@ -338,6 +415,137 @@ impl App {
         if let Some(s) = elegida { self.conversar(s); }
         ui.add_space(8.0);
         ui.label(suave(ui, "Usa auriculares: así el micrófono no oye al profesor. Tu voz no sale de este ordenador."));
+    }
+
+    fn lista_lecciones(&mut self, ui: &mut Ui) {
+        let mut elegida = None;
+        let mut siguiente = true;
+        for l in lecciones::del_nivel(self.nivel) {
+            let hecha = self.hechas.get(l.clave);
+            let mut pie = format!("{} ejercicios", l.ejercicios.len());
+            // La primera sin hacer se destaca: así no hay que decidir por dónde seguir.
+            let toca = hecha.is_none() && std::mem::take(&mut siguiente);
+            match hecha {
+                Some((a, t)) => pie = format!("✔ Hecha: {a} de {t} bien"),
+                None if toca => pie.push_str("  ·  Te toca esta"),
+                None => {}
+            }
+            if tarjeta_boton(ui, &format!("Puedo {}", l.puedo), l.tema, &pie, toca, ui.available_width()) { elegida = Some(l); }
+            ui.add_space(4.0);
+        }
+        if lecciones::del_nivel(self.nivel).next().is_none() {
+            tarjeta(ui, |ui| {
+                ui.label(RichText::new(format!("Aún no hay lecciones de {}", NIVELES[self.nivel].clave)).size(18.0));
+                ui.label(suave(ui, "Por ahora están las de A1 y A2. En este nivel puedes conversar."));
+            });
+        }
+        if let Some(l) = elegida { self.leccion(l); }
+    }
+
+    fn pantalla_leccion(&mut self, ui: &mut Ui) {
+        let (mut decir, mut avanzar, mut salir, mut charla, mut guardar) = (None, false, false, None, None);
+        let Pantalla::Leccion(c) = &mut self.pantalla else { return };
+        let total = c.l.ejercicios.len();
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            // El botón reserva su sitio primero: un título largo baja de línea y no lo empuja.
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                if c.paso <= total { salir = ui.button("Salir").clicked(); }
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.add(egui::Label::new(RichText::new(format!("Puedo {}", c.l.puedo)).size(19.0)).wrap());
+                    ui.add(ProgressBar::new(c.paso.saturating_sub(1) as f32 / total as f32).desired_height(6.0).desired_width(220.0));
+                    let donde = match c.paso { 0 => "Explicación".to_owned(), n if n <= total => format!("Ejercicio {n} de {total}"), _ => "Terminada".to_owned() };
+                    ui.label(suave(ui, donde).small());
+                });
+            });
+        });
+        ui.add_space(12.0);
+        let t = Tonos::de(ui);
+        let enter = ui.memory(|m| m.focused()).is_none() && ui.input(|i| i.key_pressed(Key::Enter));
+
+        if c.paso == 0 {
+            ui.label(RichText::new(c.l.tema).size(22.0));
+            for p in c.l.explicacion { ui.add(egui::Label::new(RichText::new(*p).size(17.0)).wrap()); ui.add_space(2.0); }
+            ui.add_space(8.0);
+            for (en, es) in c.l.ejemplos {
+                tarjeta(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Escuchar").clicked() { decir = Some((*en).to_owned()); }
+                            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                ui.add(egui::Label::new(RichText::new(*en).size(18.0)).wrap());
+                                ui.label(suave(ui, *es));
+                            });
+                        });
+                    });
+                });
+            }
+            ui.add_space(12.0);
+            avanzar = ui.add(principal(ui, "Empezar los ejercicios")).clicked() || enter;
+            ui.add_space(12.0);
+        } else if let Some(e) = c.ejercicio() {
+            tarjeta(ui, |ui| {
+                match e {
+                    Ejercicio::Repetir(f) => {
+                        ui.label(suave(ui, "Escucha y repite"));
+                        ui.add(egui::Label::new(RichText::new(*f).size(22.0)).wrap());
+                    }
+                    Ejercicio::Decir(es, _) => {
+                        ui.label(suave(ui, "Dilo en inglés"));
+                        ui.add(egui::Label::new(RichText::new(*es).size(22.0)).wrap());
+                    }
+                }
+                ui.add_space(8.0);
+                let Some((dicho, acierto)) = c.respuesta.clone() else {
+                    if matches!(e, Ejercicio::Repetir(_)) && ui.button("Escuchar otra vez").clicked() { decir = Some(e.modelo().to_owned()); }
+                    return;
+                };
+                let correcta = acierto.unwrap_or(e.modelo());
+                if acierto.is_some() {
+                    ui.label(RichText::new("✔ ¡Bien!").color(t.bien).size(18.0));
+                    ui.add(egui::Label::new(RichText::new(correcta).size(18.0)).wrap());
+                } else {
+                    ui.label(suave(ui, "Entendí").small());
+                    comparada(ui, correcta, &dicho, t.mal, true);
+                    ui.add_space(4.0);
+                    ui.label(suave(ui, "Una forma correcta").small());
+                    comparada(ui, &dicho, correcta, t.bien, false);
+                    ui.checkbox(&mut c.guardar, "Repasar otro día");
+                }
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(principal(ui, "Siguiente")).clicked() || enter {
+                        avanzar = true;
+                        if acierto.is_some() { c.aciertos += 1; }
+                        else if c.guardar { guardar = Some((dicho.clone(), correcta)); }
+                    }
+                    if ui.button("Escuchar").clicked() { decir = Some(correcta.to_owned()); }
+                    if acierto.is_none() {
+                        if ui.button("Intentar otra vez").clicked() { c.respuesta = None; }
+                        if ui.button("La dije bien").on_hover_text("Si el programa te entendió mal o tu forma también es correcta").clicked() {
+                            c.aciertos += 1;
+                            avanzar = true;
+                        }
+                    }
+                });
+            });
+        } else {
+            ui.vertical_centered(|ui| {
+                ui.add_space(32.0);
+                ui.heading("Lección terminada");
+                ui.label(format!("Bien: {} de {total}.", c.aciertos));
+                ui.label(suave(ui, "Ahora úsalo hablando: es lo que hace que se quede."));
+                ui.add_space(12.0);
+                if ui.add(principal(ui, "Usarlo en una conversación")).clicked() || enter { charla = Some(&c.l.charla); }
+                salir = ui.button("Volver a las lecciones").clicked();
+            });
+        }
+
+        if let Some((dicho, correcta)) = guardar { self.con_datos(|d| d.guardar_error(&dicho, correcta)); }
+        if avanzar { self.paso_siguiente(); }
+        else if let Some(s) = charla { self.conversar(s); }
+        else if salir { self.inicio(); }
+        else if let Some(t) = decir { self.pedir(Orden::Decir(t)); }
     }
 
     fn cabecera_charla(&mut self, ui: &mut Ui) {
@@ -687,6 +895,14 @@ impl App {
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_correcciones(ui)));
                 });
             }
+            Pantalla::Leccion(c) => {
+                if c.ejercicio().is_some() && c.respuesta.is_none() {
+                    Panel::bottom("controles").show(ui, |ui| columna(ui, |ui| self.controles(ui)));
+                }
+                CentralPanel::default().show(ui, |ui| {
+                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_leccion(ui)));
+                });
+            }
             Pantalla::Repaso(r) => {
                 if r.respuesta.is_none() && r.i < r.frases.len() {
                     Panel::bottom("controles").show(ui, |ui| columna(ui, |ui| self.controles(ui)));
@@ -731,25 +947,19 @@ fn tarjeta(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
 }
 
 /// Toda la tarjeta es el botón: un blanco grande y accesible con Tab.
-fn tarjeta_situacion(ui: &mut Ui, s: &Situacion, veces: i64, ancho: f32) -> bool {
+fn tarjeta_boton(ui: &mut Ui, titulo: &str, descripcion: &str, pie: &str, destacada: bool, ancho: f32) -> bool {
     let (rect, r) = ui.allocate_exact_size(vec2(ancho, 104.0), Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, s.nombre));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, titulo));
     let activo = r.hovered() || r.has_focus();
     let t = Tonos::de(ui);
-    let borde = if activo { Stroke::new(2.0, t.acento) } else { ui.visuals().widgets.inactive.bg_stroke };
+    let borde = if activo || destacada { Stroke::new(2.0, t.acento) } else { ui.visuals().widgets.inactive.bg_stroke };
     let p = ui.painter();
     p.rect(rect, 10.0, t.tarjeta, borde, StrokeKind::Inside);
     let dentro = rect.shrink(14.0);
     let texto = ui.visuals().text_color();
-    p.text(dentro.min, Align2::LEFT_TOP, s.nombre, FontId::proportional(18.0), texto);
-    let g = p.layout(s.descripcion.to_owned(), FontId::proportional(14.0), color_suave(ui), dentro.width());
+    p.text(dentro.min, Align2::LEFT_TOP, titulo, FontId::proportional(18.0), texto);
+    let g = p.layout(descripcion.to_owned(), FontId::proportional(14.0), color_suave(ui), dentro.width());
     p.galley(dentro.min + vec2(0.0, 27.0), g, texto);
-    let mut pie = match s.turnos() { 0 => "Sin límite".to_owned(), n => format!("{n} respuestas") };
-    match veces {
-        0 => {}
-        1 => pie.push_str("  ·  Practicada 1 vez"),
-        n => pie.push_str(&format!("  ·  Practicada {n} veces")),
-    }
     p.text(dentro.left_bottom(), Align2::LEFT_BOTTOM, pie, FontId::proportional(13.0), color_suave(ui));
     r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
@@ -941,5 +1151,24 @@ mod pruebas {
         b.app.recibir(Evento::Conversacion);
         b.app.recibir(Evento::Trozo("nueva".into()));
         assert_eq!(b.app.burbujas[0].texto, "nueva");
+    }
+
+    #[test]
+    fn una_leccion_completa() {
+        let mut b = Banco::nuevo();
+        let l = &lecciones::LECCIONES[0];
+        b.app.leccion(l);
+        b.tecla(Key::Enter, false);
+        assert_eq!(b.app.pedidas.borrow().iter().filter(|o| matches!(o, Orden::Repasar | Orden::Decir(_))).count(), 2);
+        for (i, e) in l.ejercicios.iter().enumerate() {
+            b.app.recibir(Evento::Tu(if i == 2 { "I am engineer".into() } else { e.modelo().into() }, vec![]));
+            // Lo que llegue después de contestar no cambia el resultado.
+            b.app.recibir(Evento::Tu("other".into(), vec![]));
+            b.tecla(Key::Enter, false);
+        }
+        let Pantalla::Leccion(c) = &b.app.pantalla else { panic!() };
+        assert_eq!((c.paso, c.aciertos), (7, 5));
+        b.tecla(Key::Enter, false);
+        assert!(matches!(b.app.pantalla, Pantalla::Charla) && b.app.situacion.clave == "l-a1-ser");
     }
 }

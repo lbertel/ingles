@@ -17,7 +17,8 @@ pub const NIVELES: [Nivel; 5] = [
         clave: "A1",
         nombre: "Principiante",
         descripcion: "Frases muy cortas y voz más lenta: saludos, familia, rutina.",
-        reglas: "Then say one very short sentence and ask one very short question. Never use more than \
+        reglas: "The reaction must be correct English, like \"That is nice.\" or \"Great!\"; \
+never drop the verb, as in \"A cat nice\". Then say one very short sentence and ask one very short question. Never use more than \
 seven words in a sentence. Use only the present tense and the most basic everyday words, the ones \
 taught in the first weeks of an English course. Your grammar must be perfect: \
 questions always start with a question word or with do, does, is, are or can, like \"Do you like your \

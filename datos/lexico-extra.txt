@@ -4,3 +4,6 @@ github ɡ ˈ ɪ t h ˌ ʌ b
 backend b ˈ æ k ˌ ɛ n d
 frontend f ɹ ˈ ʌ n t ˌ ɛ n d
 luis l u ˈ i s
+live l ˈ ɪ v
+lives l ˈ ɪ v z
+lived l ˈ ɪ v d
