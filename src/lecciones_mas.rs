@@ -92,7 +92,7 @@ pub static MAS: [Leccion; 21] = [
             Repetir("I have a reservation for two nights."),
             Repetir("How do I get to the airport?"),
             Decir("Mi vuelo va con retraso.", &["My flight is delayed.", "My flight is late."]),
-            Decir("Perdí mi vuelo. (miss)", &["I missed my flight."]),
+            Decir("Perdimos nuestro vuelo. (miss)", &["We missed our flight."]),
             Decir("¿Dónde está mi equipaje?", &["Where is my luggage?", "Where is my baggage?"]),
             Decir("Quisiera una habitación individual.", &["I would like a single room.", "I would like a single room please."]),
         ],

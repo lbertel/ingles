@@ -21,8 +21,9 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Seis situaciones con guion (`src/situaciones.rs`), probadas con texto escrito: entrevista completa (16 turnos), presentarse y reunión. Sin probar: experiencia y problema técnico. **Falta que el usuario las use con su voz.**
 - [x] Ventana con egui (`src/gui/`): inicio, conversación, correcciones y repaso (fases 1 y 2 del plan). Probada con teclado simulado, capturas y un recorrido real con micrófono en silencio. **Falta que el usuario la use con su voz.**
 - [x] Fase 3: niveles A1 a C1 (`src/niveles.rs`), con selector en el inicio y 15 situaciones repartidas por nivel. Empieza en A1 (`INICIAL`, pedido por el usuario el 2026-12-24); A2 conserva las instrucciones que aprobó. **Falta que los pruebe con su voz.**
-- [x] Fase 4: 14 lecciones (`src/lecciones.rs`), 6 de A1 y 8 de A2: explicación en español, ejemplos con voz, 6 ejercicios hablados y charla para aplicarlo. **Falta que el usuario las haga con su voz y opine del contenido.** B1 en adelante no tiene lecciones todavía.
-- [x] Las cuatro habilidades (pedido por el usuario el 2026-12-24), de A1 a C1 (`src/textos.rs`): **escuchar** (12 diálogos con dos voces, preguntas y dictado), **leer** (12 textos con vocabulario y preguntas) y **escribir** (13 tareas que corrige Gemma). Hablar son las conversaciones y las lecciones. **Falta que el usuario las pruebe.**
+- [x] Fase 4: 14 lecciones (`src/lecciones.rs`), 6 de A1 y 8 de A2: explicación en español, ejemplos con voz, 6 ejercicios hablados y charla para aplicarlo. **Falta que el usuario las haga con su voz y opine del contenido.** Ampliadas el 2026-12-24 a **35**: A1 9, A2 11, B1 6, B2 5 y C1 4 (`src/lecciones_mas.rs`).
+- [x] Las cuatro habilidades (pedido por el usuario el 2026-12-24), de A1 a C1 (`src/textos.rs`): **escuchar** (17 diálogos con dos voces, preguntas y dictado), **leer** (17 textos con vocabulario y preguntas) y **escribir** (13 tareas que corrige Gemma). Hablar son las conversaciones y las lecciones. **Falta que el usuario las pruebe.**
+- [x] Fase 5: prueba de nivel orientativa por habilidad (`src/prueba.rs`, 100 preguntas) y sección «Progreso». Comprobada con pruebas automáticas y un recorrido real con micrófono (una pregunta). **Falta que el usuario la haga; el nivel que da no se ha contrastado con ningún examen.**
 
 ## La aplicación
 
@@ -33,7 +34,7 @@ target/release/ingles                                   # la ventana
 target/release/terminal --mudo --wav a.wav b.wav        # medir con grabaciones, sin sonido ni ventana
 target/release/terminal --mudo --nivel B1 --situacion reunion < frases.txt
 cargo test --release                                    # con modelos de voz: -- --include-ignored
-cargo run --release --example recorrido [leccion]       # prueba real de la ventana con el micrófono
+cargo run --release --example recorrido [leccion|prueba] # prueba real de la ventana con el micrófono
 cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pantalla con datos ficticios
 ```
 
@@ -44,10 +45,12 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - `lecciones.rs`: el contenido va en el código. Cada ejercicio es `Repetir` o `Decir` (con todas las respuestas aceptadas; la primera es la modelo). Las falladas se guardan para el repaso salvo que el usuario desmarque la casilla; en las de repetir empieza desmarcada. Al añadir ejercicios, pasar las pruebas con `--include-ignored`: Kokoro dice cada respuesta y Parakeet la escucha (~1 min, las dos partes a la vez).
 - `textos.rs`: contenido de escuchar, leer y escribir. En los diálogos la voz 0 es siempre mujer y la 1 hombre, porque las preguntas los nombran. El texto del diálogo se enseña después del dictado. Al añadir contenido, pasar las pruebas con `--include-ignored`: comprueban que Kokoro conoce todas las palabras.
 - Los resultados de lecciones, escuchar, leer y escribir van en la tabla `lecciones`, con el prefijo de la clave (`a1-`, `oir-`, `leer-`, `escribir-`). Los borradores de redacción, en `ajustes` (`borrador-…`). Los errores de las redacciones van al mismo repaso que los de hablar.
+- `prueba.rs`: 5 preguntas por nivel y habilidad; con 4 aciertos se pasa y con 2 fallos termina. No opina el modelo: escuchar y leer son de elegir, escribir es completar huecos y hablar es repetir de memoria una frase oída una vez (vale con 4 de cada 5 palabras en orden). El audio va siempre a velocidad normal. Las preguntas son fijas y no se enseñan las respuestas, para poder repetirla. Cada resultado va en la tabla `pruebas` (nivel vacío: no superó A1).
+- En los ejercicios hablados, evitar frases en las que el tiempo verbal no se oye: «missed my» se transcribe a veces «miss my».
 - Corregir una redacción desde la terminal: `terminal --redaccion < texto.txt`.
 - `datos/lexico-extra.txt` también corrige palabras que Kokoro dice mal: «live» sonaba «laiv».
 - `situaciones.rs`: cada situación indica en qué niveles se ofrece. Cada tema dura dos turnos (pregunta y seguimiento). La aplicación añade al mensaje del usuario una nota entre corchetes con el paso siguiente; no se muestra, no se guarda y no se corrige. Las notas viejas se conservan en la charla para no invalidar la caché del modelo. Pedir que repita no hace avanzar el guion (se detecta por palabras clave).
-- `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, versión 5, se actualiza sola). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; la terminal no guarda nada sin esa variable.
+- `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, versión 6, se actualiza sola). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; la terminal no guarda nada sin esa variable.
 - Las correcciones van en grupos de 10 frases y el usuario desmarca las que no dijo así. Repaso de hasta 5: si acierta vuelven a los 3, 7, 14, 30 y 60 días; si falla, al día siguiente.
 - `llama-server` se lanza en un puerto libre y se cierra al salir; el sistema lo termina también si la app muere.
 
@@ -179,8 +182,8 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 Plan acordado con el usuario el 2026-12-24 (las fases 1 a 4 ya están: ventana, repaso, niveles y lecciones de A1 y A2):
 
 1. Que el usuario use la ventana con su voz: cortes del micrófono, claridad y correcciones.
-2. **Fase 5, prueba de nivel** orientativa y progreso, **por cada habilidad**: escuchar, leer, escribir y hablar.
-3. Lecciones de B1 cuando el usuario haya usado las de A1 y A2 y le convenzan.
+2. Que haga las cuatro pruebas de nivel y diga si el resultado le parece justo; ajustar las preguntas con eso.
+3. Más material en el nivel que salga, sobre todo en B1 o más, donde hay menos.
 4. Pendientes menores: ampliar `datos/lexico-extra.txt`, `Profesor` con `agy` y medir su cuota.
 
 ## Sin confirmar

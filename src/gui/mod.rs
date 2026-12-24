@@ -7,6 +7,7 @@ use crate::{
     lecciones::{self, Ejercicio, Leccion},
     niveles::{INICIAL, NIVELES, posicion},
     nucleo::{Estado, Evento, Nucleo, Orden},
+    prueba::{Examen, HABILIDADES, Habilidad, Item, POR_NIVEL},
     situaciones::{SITUACIONES, Situacion, del_nivel},
     texto::{cambios, coincide},
     textos::{ESCRIBIR, ESCUCHAR, LEER, Tarea, Texto},
@@ -94,9 +95,24 @@ pub enum Seccion {
     Escuchar,
     Leer,
     Escribir,
+    Progreso,
+}
+
+/// La prueba de nivel de una habilidad.
+struct Prueba {
+    examen: Examen,
+    /// Antes de empezar se explican las reglas.
+    empezada: bool,
+    /// Veces que ha sonado la pregunta actual.
+    sonadas: usize,
+    elegida: Option<usize>,
+    escrito: String,
+    /// Cuántos niveles superó, al terminar.
+    resultado: Option<usize>,
 }
 
 enum Pantalla {
+    Prueba(Prueba),
     Leccion(Clase),
     Comprension(Comprension),
     Redaccion(&'static Tarea),
@@ -128,6 +144,10 @@ pub struct App {
     tarea: Option<&'static Tarea>,
     hechas: HashMap<String, (i64, i64)>,
     pendientes: i64,
+    /// Las pruebas de cada habilidad: niveles superados y fecha, la más nueva primero.
+    pruebas: [Vec<(usize, String)>; 4],
+    /// Conversaciones, frases en repaso y frases aprendidas.
+    resumen: (i64, i64, i64),
     /// Sesiones de cada situación, en el orden de `SITUACIONES`.
     veces: Vec<i64>,
     situacion: &'static Situacion,
@@ -172,6 +192,8 @@ impl App {
             tarea: None,
             hechas: HashMap::new(),
             pendientes: 0,
+            pruebas: Default::default(),
+            resumen: (0, 0, 0),
             veces: vec![0; SITUACIONES.len()],
             situacion: &SITUACIONES[0],
             empezada: false,
@@ -225,6 +247,12 @@ impl App {
             (self.pendientes, self.veces) = (p, v);
         }
         if let Some(h) = self.con_datos(|d| d.lecciones()) { self.hechas = h; }
+        if let Some(r) = self.con_datos(|d| d.resumen()) { self.resumen = r; }
+        for h in HABILIDADES {
+            if let Some(v) = self.con_datos(|d| d.pruebas(h.clave())) {
+                self.pruebas[h as usize] = v.into_iter().map(|(n, f)| (posicion(&n).map_or(0, |n| n + 1), f)).collect();
+            }
+        }
     }
 
     // --- Lo que llega del núcleo ---
@@ -256,6 +284,8 @@ impl App {
                     c.guardar = matches!(e, Ejercicio::Decir(..));
                     c.respuesta = Some((t, acierto));
                     self.pedir(Orden::Decir(acierto.unwrap_or(e.modelo()).into()));
+                } else if let Pantalla::Prueba(p) = &self.pantalla {
+                    if p.empezada && p.resultado.is_none() { let bien = p.examen.item().bien(&t); self.contestar(bien); }
                 } else if charla {
                     self.burbujas.push(Burbuja { mia: true, texto: t });
                 }
@@ -406,6 +436,79 @@ impl App {
         self.corregir(Orden::CorregirTexto(self.borrador.clone()));
     }
 
+    pub fn examinar(&mut self, h: Habilidad) {
+        (self.escrito, self.aviso) = (None, None);
+        self.pantalla = Pantalla::Prueba(Prueba {
+            examen: Examen::nuevo(h), empezada: false, sonadas: 0, elegida: None, escrito: String::new(), resultado: None,
+        });
+    }
+
+    pub fn empezar_prueba(&mut self) {
+        let Pantalla::Prueba(p) = &mut self.pantalla else { return };
+        p.empezada = true;
+        if p.examen.habilidad == Habilidad::Hablar { self.pedir(Orden::Repasar); }
+        self.presentar();
+    }
+
+    /// Hace sonar la pregunta, si tiene audio, y prepara el cuadro de texto.
+    fn presentar(&mut self) {
+        self.enfocar = true;
+        // A la velocidad normal, sea cual sea el nivel elegido: así las pruebas se pueden comparar.
+        let ritmo = 1.0 / NIVELES[self.nivel].velocidad;
+        let Pantalla::Prueba(p) = &mut self.pantalla else { return };
+        let Some(lineas) = p.examen.item().audio() else { return };
+        p.sonadas += 1;
+        self.esperando = true;
+        self.pedir(Orden::Leer(lineas, ritmo));
+    }
+
+    /// Apunta la respuesta, sin decir si es correcta, y pasa a la pregunta siguiente o al resultado.
+    pub fn contestar(&mut self, bien: bool) {
+        let Pantalla::Prueba(p) = &mut self.pantalla else { return };
+        (p.sonadas, p.elegida) = (0, None);
+        p.escrito.clear();
+        p.resultado = p.examen.responder(bien);
+        let (h, resultado) = (p.examen.habilidad, p.resultado);
+        self.aviso = None;
+        let Some(n) = resultado else { return self.presentar() };
+        self.pedir(Orden::Dejar);
+        self.con_datos(|d| d.guardar_prueba(h.clave(), n.checked_sub(1).map_or("", |n| NIVELES[n].clave)));
+        self.contar();
+    }
+
+    fn cambiar_nivel(&mut self, i: usize) {
+        self.nivel = i;
+        self.con_datos(|d| d.cambiar_ajuste("nivel", NIVELES[i].clave));
+        self.pedir(Orden::Nivel(&NIVELES[i]));
+    }
+
+    /// El nivel que toca practicar: el siguiente al superado, o el elegido si no hay prueba.
+    fn por_practicar(&self, h: Habilidad) -> usize {
+        self.pruebas[h as usize].first().map_or(self.nivel, |p| p.0.min(NIVELES.len() - 1))
+    }
+
+    fn practicar(&mut self, h: Habilidad) {
+        let n = self.por_practicar(h);
+        if n != self.nivel { self.cambiar_nivel(n); }
+        self.ver(match h {
+            Habilidad::Escuchar => Seccion::Escuchar,
+            Habilidad::Leer => Seccion::Leer,
+            Habilidad::Escribir => Seccion::Escribir,
+            Habilidad::Hablar => Seccion::Lecciones,
+        });
+    }
+
+    /// Actividades hechas y totales de una habilidad en un nivel.
+    fn actividades(&self, h: Habilidad, nivel: usize) -> (usize, usize) {
+        let claves: Vec<&str> = match h {
+            Habilidad::Escuchar => ESCUCHAR.iter().filter(|t| t.nivel == nivel).map(|t| t.clave).collect(),
+            Habilidad::Leer => LEER.iter().filter(|t| t.nivel == nivel).map(|t| t.clave).collect(),
+            Habilidad::Escribir => ESCRIBIR.iter().filter(|t| t.nivel == nivel).map(|t| t.clave).collect(),
+            Habilidad::Hablar => lecciones::del_nivel(nivel).map(|l| l.clave).collect(),
+        };
+        (claves.iter().filter(|c| self.hechas.contains_key(**c)).count(), claves.len())
+    }
+
     fn inicio(&mut self) {
         self.pantalla = Pantalla::Inicio;
         (self.aviso, self.escrito) = (None, None);
@@ -437,9 +540,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             for (i, n) in NIVELES.iter().enumerate() {
                 if ui.selectable_label(self.nivel == i, n.clave).on_hover_text(n.nombre).clicked() && self.nivel != i {
-                    self.nivel = i;
-                    self.con_datos(|d| d.cambiar_ajuste("nivel", n.clave));
-                    self.pedir(Orden::Nivel(n));
+                    self.cambiar_nivel(i);
                 }
             }
         });
@@ -468,7 +569,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for (s, texto) in [(Seccion::Conversar, "Conversar"), (Seccion::Lecciones, "Lecciones"), (Seccion::Escuchar, "Escuchar"),
-                (Seccion::Leer, "Leer"), (Seccion::Escribir, "Escribir")] {
+                (Seccion::Leer, "Leer"), (Seccion::Escribir, "Escribir"), (Seccion::Progreso, "Progreso")] {
                 if ui.selectable_label(self.seccion == s, texto).clicked() { self.seccion = s; }
             }
         });
@@ -479,6 +580,7 @@ impl App {
             Seccion::Escuchar => return self.lista_textos(ui, &ESCUCHAR, "Oyes un diálogo, respondes y escribes una frase de oído"),
             Seccion::Leer => return self.lista_textos(ui, &LEER, "Lees un texto corto y respondes tres preguntas"),
             Seccion::Escribir => return self.lista_tareas(ui),
+            Seccion::Progreso => return self.progreso(ui),
         }
 
         let hueco = 12.0;
@@ -523,13 +625,152 @@ impl App {
             if tarjeta_boton(ui, &format!("Puedo {}", l.puedo), l.tema, &pie, toca, ui.available_width()) { elegida = Some(l); }
             ui.add_space(4.0);
         }
-        if lecciones::del_nivel(self.nivel).next().is_none() {
+        if let Some(l) = elegida { self.leccion(l); }
+    }
+
+    fn progreso(&mut self, ui: &mut Ui) {
+        let (mut examinar, mut practicar) = (None, None);
+        // Solo una acción destacada: la primera prueba sin hacer.
+        let primera = HABILIDADES.into_iter().find(|h| self.pruebas[*h as usize].is_empty());
+        for h in HABILIDADES {
+            let pruebas = &self.pruebas[h as usize];
+            let nivel = self.por_practicar(h);
+            let (hechas, total) = self.actividades(h, nivel);
             tarjeta(ui, |ui| {
-                ui.label(RichText::new(format!("Aún no hay lecciones de {}", NIVELES[self.nivel].clave)).size(18.0));
-                ui.label(suave(ui, "Por ahora están las de A1 y A2. En este nivel puedes conversar."));
+                ui.label(RichText::new(h.nombre()).size(18.0));
+                match pruebas.first() {
+                    None => { ui.label(suave(ui, "Aún no sabes tu nivel: haz la prueba.")); }
+                    Some((n, fecha)) => {
+                        let antes = pruebas.get(1).map(|p| format!("  ·  Antes: {}", p.0.checked_sub(1).map_or("sin superar A1", |n| NIVELES[n].clave)));
+                        ui.label(superado(*n));
+                        ui.label(suave(ui, format!("Prueba del {fecha}{}", antes.unwrap_or_default())).small());
+                    }
+                }
+                ui.add_space(4.0);
+                ui.add(ProgressBar::new(hechas as f32 / total as f32).desired_height(6.0));
+                let que = if h == Habilidad::Hablar { "Lecciones" } else { "Actividades" };
+                ui.label(suave(ui, format!("{que} de {}: {hechas} de {total} hechas", NIVELES[nivel].clave)).small());
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    let boton = if primera == Some(h) { principal(ui, "Hacer la prueba") }
+                        else { egui::Button::new(if pruebas.is_empty() { "Hacer la prueba" } else { "Repetir la prueba" }) };
+                    if ui.add(boton).clicked() { examinar = Some(h); }
+                    if ui.button(format!("Practicar {}", NIVELES[nivel].clave)).clicked() { practicar = Some(h); }
+                });
+            });
+            ui.add_space(4.0);
+        }
+        let (charlas, repaso, aprendidas) = self.resumen;
+        ui.add_space(4.0);
+        ui.label(format!("Conversaciones: {charlas}  ·  Frases en repaso: {repaso}  ·  Ya aprendidas: {aprendidas}"));
+        ui.label(suave(ui, "El nivel es orientativo: no equivale a un examen oficial. Las preguntas son siempre las mismas, así que espera unas semanas antes de repetir una prueba.").small());
+        ui.add_space(12.0);
+        if let Some(h) = examinar { self.examinar(h); } else if let Some(h) = practicar { self.practicar(h); }
+    }
+
+    fn pantalla_prueba(&mut self, ui: &mut Ui) {
+        let (mut salir, mut empezar, mut otra_vez, mut practicar) = (false, false, false, false);
+        let mut respuesta = None;
+        let (listo, sonando) = (self.listo, self.esperando || self.estado == Estado::Hablando);
+        let Pantalla::Prueba(p) = &mut self.pantalla else { return };
+        let h = p.examen.habilidad;
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(format!("Prueba de nivel: {}", h.nombre().to_lowercase())).size(22.0));
+                if p.empezada && p.resultado.is_none() {
+                    ui.add(ProgressBar::new(p.examen.i as f32 / POR_NIVEL as f32).desired_height(6.0).desired_width(220.0));
+                    ui.label(suave(ui, format!("Parte {}  ·  Pregunta {}", p.examen.nivel + 1, p.examen.i + 1)).small());
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if p.resultado.is_none() { salir = ui.button("Dejar la prueba").on_hover_text("No se guarda el resultado").clicked(); }
+            });
+        });
+        ui.add_space(16.0);
+
+        if let Some(n) = p.resultado {
+            tarjeta(ui, |ui| {
+                ui.label(RichText::new(superado(n)).size(24.0));
+                ui.label(if n == NIVELES.len() { "Es lo más alto que mide esta prueba. Sigue practicando C1.".to_owned() }
+                    else { format!("Lo siguiente es practicar {}.", NIVELES[n].clave) });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let siguiente = NIVELES[n.min(NIVELES.len() - 1)].clave;
+                    practicar = ui.add(principal(ui, format!("Practicar {siguiente}"))).clicked();
+                    salir = ui.button("Ver mi progreso").clicked();
+                });
+            });
+            ui.add_space(8.0);
+            ui.label(suave(ui, match h {
+                Habilidad::Escribir => "Mide la gramática al escribir, no la redacción de textos largos.",
+                Habilidad::Hablar => "Mide si entiendes y construyes frases habladas. No mide la pronunciación, y un fallo del micrófono puede bajarte el nivel.",
+                _ => "Es orientativo: son pocas preguntas y no equivale a un examen oficial.",
+            }).small());
+        } else if !p.empezada {
+            tarjeta(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(h.instrucciones()).size(18.0)).wrap());
+                ui.add_space(8.0);
+                ui.label("Empieza fácil y se va complicando. Termina sola cuando ya resulta difícil: es normal fallar al final.");
+                ui.label("No verás si aciertas hasta terminar. Si no sabes una respuesta, dilo: adivinar daría un nivel que no es el tuyo.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    empezar = ui.add_enabled(listo, principal(ui, "Empezar")).clicked();
+                    if !listo { ui.label(suave(ui, "Preparando la voz…")); }
+                });
+            });
+        } else {
+            let item = p.examen.item();
+            tarjeta(ui, |ui| {
+                match item {
+                    Item::Oir(..) => {
+                        ui.horizontal(|ui| {
+                            let texto = if p.sonadas < 2 { "Oír otra vez" } else { "Ya la oíste dos veces" };
+                            otra_vez = ui.add_enabled(!sonando && p.sonadas < 2, egui::Button::new(texto)).clicked();
+                            if sonando { ui.label(suave(ui, "Escucha…")); }
+                        });
+                    }
+                    Item::Leer(t, _) => { ui.add(egui::Label::new(RichText::new(*t).size(20.0)).wrap()); }
+                    Item::Hueco(t, _) => {
+                        ui.add(egui::Label::new(RichText::new(*t).size(20.0)).wrap());
+                        ui.add_space(8.0);
+                        let r = ui.add(TextEdit::singleline(&mut p.escrito).hint_text("Lo que va en el hueco").desired_width(320.0));
+                        if std::mem::take(&mut self.enfocar) { r.request_focus(); }
+                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !p.escrito.trim().is_empty() {
+                            respuesta = Some(item.bien(&p.escrito));
+                        }
+                    }
+                    Item::Repetir(_) => {
+                        ui.label(RichText::new(if sonando { "Escucha con atención…" } else { "Ahora repítela igual" }).size(20.0));
+                        ui.label(suave(ui, "Si no la recuerdas entera, di lo que puedas."));
+                    }
+                }
+                if let Some(q) = item.eleccion() {
+                    ui.add_space(8.0);
+                    ui.add(egui::Label::new(RichText::new(q.texto).size(18.0)).wrap());
+                    for (j, o) in q.opciones.iter().enumerate() {
+                        if ui.radio(p.elegida == Some(j), *o).clicked() { p.elegida = Some(j); }
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if h != Habilidad::Hablar {
+                    let completa = p.elegida.is_some() || !p.escrito.trim().is_empty();
+                    if ui.add_enabled(completa, principal(ui, "Siguiente")).clicked() {
+                        respuesta = Some(item.eleccion().map_or_else(|| item.bien(&p.escrito), |q| p.elegida == Some(q.correcta)));
+                    }
+                }
+                let puede = h != Habilidad::Hablar || !sonando && self.estado == Estado::Libre;
+                if ui.add_enabled(puede, egui::Button::new("No lo sé")).clicked() { respuesta = Some(false); }
             });
         }
-        if let Some(l) = elegida { self.leccion(l); }
+
+        if practicar { self.practicar(h); }
+        else if salir { self.ver(Seccion::Progreso); }
+        else if empezar { self.empezar_prueba(); }
+        else if otra_vez { self.presentar(); }
+        else if let Some(bien) = respuesta { self.contestar(bien); }
     }
 
     fn hecha(&self, clave: &str) -> Option<String> {
@@ -867,7 +1108,9 @@ impl App {
     /// El micrófono y todo lo que se puede hacer ahora. Lo comparten la charla y el repaso.
     fn controles(&mut self, ui: &mut Ui) {
         let charla = matches!(self.pantalla, Pantalla::Charla);
-        let ocupado = !self.listo || self.esperando || charla && !self.empezada
+        // En la prueba hay que oír la frase entera, y no vale escribirla.
+        let prueba = matches!(self.pantalla, Pantalla::Prueba(_));
+        let ocupado = !self.listo || self.esperando || prueba && self.estado == Estado::Hablando || charla && !self.empezada
             || matches!(self.estado, Estado::Pensando | Estado::Transcribiendo | Estado::Corrigiendo);
         let grabando = self.estado == Estado::Grabando;
         let hablando = self.estado == Estado::Hablando;
@@ -917,6 +1160,7 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(lado(false)).layout(Layout::left_to_right(Align::Center)), |ui| {
             if grabando {
                 if ui.button("Cancelar").on_hover_text("Escape").clicked() { self.pedir(Orden::CancelarGrabacion); }
+            } else if prueba {
             } else if hablando {
                 if ui.button("Callar").clicked() { self.pedir(Orden::Callar); }
             } else if ui.add_enabled(!ocupado, egui::Button::new("Escribir").selected(self.escrito.is_some())).clicked() {
@@ -925,12 +1169,15 @@ impl App {
             }
         });
 
+        // Los lados pueden quedar vacíos: el texto va siempre debajo del micrófono.
+        ui.advance_cursor_after_rect(rect);
         ui.vertical_centered(|ui| {
             let texto = if !self.listo { "Preparando la voz y al profesor…".to_owned() }
             else if self.esperando || charla && !self.empezada { "Un momento…".to_owned() }
             else {
                 match self.estado {
                     Estado::Libre => "Pulsa el micrófono o la barra espaciadora para hablar".to_owned(),
+                    Estado::Hablando if prueba => "Escucha la frase entera".to_owned(),
                     Estado::Hablando => "Escucha. Pulsa el micrófono si quieres responder ya".to_owned(),
                     Estado::Grabando => {
                         let s = self.grabando_desde.elapsed().as_secs();
@@ -1172,6 +1419,14 @@ impl App {
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_correcciones(ui)));
                 });
             }
+            Pantalla::Prueba(p) => {
+                if p.examen.habilidad == Habilidad::Hablar && p.empezada && p.resultado.is_none() {
+                    Panel::bottom("controles").show(ui, |ui| columna(ui, |ui| self.controles(ui)));
+                }
+                CentralPanel::default().show(ui, |ui| {
+                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_prueba(ui)));
+                });
+            }
             Pantalla::Comprension(_) => {
                 CentralPanel::default().show(ui, |ui| {
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_comprension(ui)));
@@ -1218,6 +1473,13 @@ impl eframe::App for App {
 }
 
 // --- Piezas ---
+
+fn superado(niveles: usize) -> String {
+    match niveles.checked_sub(1) {
+        Some(n) => format!("Nivel superado: {}", NIVELES[n].clave),
+        None => "Empiezas desde A1".into(),
+    }
+}
 
 /// Contenido centrado, con un ancho cómodo de leer.
 fn columna(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
@@ -1499,5 +1761,51 @@ mod pruebas {
         b.app.inicio();
         std::fs::remove_file(&ruta).unwrap();
         assert_eq!(b.app.hechas.get(ESCRIBIR[0].clave), Some(&(1, 2)));
+    }
+
+    #[test]
+    fn prueba_de_hablar() {
+        let mut b = Banco::nuevo();
+        let ruta = std::env::temp_dir().join(format!("ingles-prueba-hablar-{}.db", std::process::id()));
+        b.app.datos = Some(Datos::abrir(&ruta).unwrap());
+        b.app.examinar(Habilidad::Hablar);
+        b.cuadro(vec![]);
+        b.app.empezar_prueba();
+        b.pedidas();
+        // Mientras suena la frase no se puede grabar.
+        b.tecla(Key::Space, false);
+        b.app.recibir(Evento::Estado(Estado::Hablando));
+        b.tecla(Key::Space, false);
+        assert!(b.pedidas().is_empty());
+        b.app.recibir(Evento::Estado(Estado::Libre));
+        b.tecla(Key::Space, false);
+        assert_eq!(b.pedidas(), ["grabar"]);
+        // Supera A1 y falla dos veces en A2.
+        for i in 0..6 {
+            let Pantalla::Prueba(p) = &b.app.pantalla else { panic!() };
+            let dicho = if i < 4 { p.examen.item().audio().unwrap()[0].1 } else { "I don't know" };
+            b.app.recibir(Evento::Tu(dicho.into(), vec![]));
+            b.cuadro(vec![]);
+        }
+        std::fs::remove_file(&ruta).unwrap();
+        assert_eq!(b.app.pruebas[Habilidad::Hablar as usize][0].0, 1);
+        b.app.practicar(Habilidad::Hablar);
+        b.cuadro(vec![]);
+        assert!(b.app.nivel == 1 && b.app.seccion == Seccion::Lecciones);
+    }
+
+    #[test]
+    fn prueba_de_escribir_con_el_teclado() {
+        let mut b = Banco::nuevo();
+        b.app.examinar(Habilidad::Escribir);
+        b.app.empezar_prueba();
+        b.cuadro(vec![]);
+        for t in ["is", "works"] {
+            b.cuadro(vec![]);
+            b.cuadro(vec![Event::Text(t.into())]);
+            b.tecla(Key::Enter, false);
+        }
+        let Pantalla::Prueba(p) = &b.app.pantalla else { panic!() };
+        assert_eq!((p.examen.nivel, p.examen.i, &*p.escrito, p.resultado), (0, 2, "", None));
     }
 }

@@ -30,7 +30,7 @@ impl Datos {
     fn preparar(db: Connection) -> Res<Self> {
         db.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = db.pragma_query_value(None, "user_version", |f| f.get(0))?;
-        if version > 5 { return Err(format!("la base de datos es de una versión más nueva ({version})").into()); }
+        if version > 6 { return Err(format!("la base de datos es de una versión más nueva ({version})").into()); }
         if version < 1 {
             db.execute_batch(
                 "BEGIN;
@@ -92,6 +92,19 @@ impl Datos {
                 COMMIT;",
             )?;
         }
+        if version < 6 {
+            // `nivel` es el último superado, o vacío si no superó ninguno.
+            db.execute_batch(
+                "BEGIN;
+                CREATE TABLE pruebas(
+                    id INTEGER PRIMARY KEY,
+                    habilidad TEXT NOT NULL,
+                    nivel TEXT NOT NULL,
+                    hecha TEXT NOT NULL DEFAULT (datetime('now')));
+                PRAGMA user_version = 6;
+                COMMIT;",
+            )?;
+        }
         Ok(Self { db, sesion: Cell::new(None), nivel: Cell::new("A2") })
     }
 
@@ -123,6 +136,27 @@ impl Datos {
         let mut q = self.db.prepare("SELECT clave, aciertos, total FROM lecciones")?;
         let v = q.query_map([], |f| Ok((f.get(0)?, (f.get(1)?, f.get(2)?))))?.collect::<Result<_, _>>()?;
         Ok(v)
+    }
+
+    /// `nivel`: la clave del último superado, o vacío.
+    pub fn guardar_prueba(&self, habilidad: &str, nivel: &str) -> Res<()> {
+        self.db.execute("INSERT INTO pruebas(habilidad, nivel) VALUES (?, ?)", [habilidad, nivel])?;
+        Ok(())
+    }
+
+    /// Nivel y fecha de cada prueba de una habilidad, la más nueva primero.
+    pub fn pruebas(&self, habilidad: &str) -> Res<Vec<(String, String)>> {
+        let mut q = self.db.prepare(
+            "SELECT nivel, strftime('%d/%m/%Y', hecha, 'localtime') FROM pruebas WHERE habilidad = ? ORDER BY id DESC")?;
+        let v = q.query_map([habilidad], |f| Ok((f.get(0)?, f.get(1)?)))?.collect::<Result<_, _>>()?;
+        Ok(v)
+    }
+
+    /// Conversaciones hechas, frases en repaso y, de ellas, las acertadas tres veces seguidas o más.
+    pub fn resumen(&self) -> Res<(i64, i64, i64)> {
+        Ok(self.db.query_row(
+            "SELECT (SELECT count(*) FROM sesiones), (SELECT count(*) FROM errores), (SELECT count(*) FROM errores WHERE aciertos >= 3)",
+            [], |f| Ok((f.get(0)?, f.get(1)?, f.get(2)?)))?)
     }
 
     /// Cuántas frases toca repasar hoy.
@@ -221,6 +255,18 @@ mod pruebas {
         d.guardar_leccion("a1-ser", 3, 6).unwrap();
         d.guardar_leccion("a1-ser", 5, 6).unwrap();
         assert_eq!(d.lecciones().unwrap(), HashMap::from([("a1-ser".to_owned(), (5, 6))]));
+    }
+
+    #[test]
+    fn pruebas_de_nivel() {
+        let d = Datos::preparar(Connection::open_in_memory().unwrap()).unwrap();
+        d.guardar_prueba("leer", "").unwrap();
+        d.guardar_prueba("leer", "A2").unwrap();
+        d.guardar_prueba("hablar", "A1").unwrap();
+        let niveles: Vec<_> = d.pruebas("leer").unwrap().into_iter().map(|p| p.0).collect();
+        assert_eq!(niveles, ["A2", ""]);
+        d.guardar_error("a", "b").unwrap();
+        assert_eq!(d.resumen().unwrap(), (0, 1, 0));
     }
 
     #[test]

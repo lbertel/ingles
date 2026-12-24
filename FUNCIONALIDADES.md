@@ -64,4 +64,4 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 6. Niveles de A1 a C1 (primera versión el 2026-12-24).
 7. Lecciones por nivel (A1 y A2, primera versión el 2026-12-24).
 8. Escuchar, leer y escribir (primera versión el 2026-12-24).
-9. Prueba de nivel y progreso, por habilidad.
+9. Prueba de nivel y progreso, por habilidad (primera versión el 2026-12-24).

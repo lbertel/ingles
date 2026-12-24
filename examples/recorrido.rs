@@ -1,7 +1,7 @@
 //! Prueba real de la ventana: pulsa la barra espaciadora, graba 1,5 s del micrófono y termina.
-//! Uso: cargo run --release --example recorrido [leccion]     (sin sonido y sin tocar los datos del usuario)
+//! Uso: cargo run --release --example recorrido [leccion|prueba]     (sin sonido y sin tocar los datos del usuario)
 use eframe::egui::{self, Event, Key, RawInput};
-use ingles::{gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado, Nucleo, Opciones}, situaciones::situacion};
+use ingles::{gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado, Nucleo, Opciones}, prueba::Habilidad, situaciones::situacion};
 use std::{path::PathBuf, time::{Duration, Instant}};
 
 struct Recorrido {
@@ -10,6 +10,9 @@ struct Recorrido {
     desde: Instant,
     barra: bool,
     leccion: bool,
+    prueba: bool,
+    hablo: bool,
+    oida: bool,
 }
 
 impl Recorrido {
@@ -33,6 +36,17 @@ impl eframe::App for Recorrido {
         self.app.logic(ctx, marco);
         let (e, t) = (self.app.estado(), self.desde.elapsed());
         match self.paso {
+            0 if self.prueba => {
+                self.app.examinar(Habilidad::Hablar);
+                self.app.empezar_prueba();
+                // Hasta oír la frase entera no se puede grabar.
+                self.paso = 2;
+                self.seguir("empezar la prueba de hablar mientras carga");
+            }
+            3 if self.prueba && !self.oida => {
+                if e == Estado::Hablando { self.hablo = true; }
+                if self.hablo && e == Estado::Libre { self.oida = true; self.barra = true; println!("{:5.1} s  frase oída; barra: grabar", t.as_secs_f32()); }
+            }
             0 if self.leccion => {
                 self.app.leccion(&LECCIONES[0]);
                 self.app.paso_siguiente();
@@ -44,6 +58,7 @@ impl eframe::App for Recorrido {
             3 if e == Estado::Grabando => self.seguir("graba"),
             4 if t > Duration::from_millis(1500) => { self.barra = true; self.seguir("barra: terminar"); }
             5 if matches!(e, Estado::Libre | Estado::Hablando) => self.seguir("respuesta o aviso"),
+            6 if self.prueba => { self.app.ver(Seccion::Progreso); self.seguir("dejar la prueba"); }
             6 if self.leccion => { self.app.ver(Seccion::Lecciones); self.seguir("dejar la lección"); }
             6 => { self.app.terminar(); self.seguir("terminar"); }
             7 if t > Duration::from_secs(1) && e == Estado::Libre => { self.seguir("fin"); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
@@ -64,6 +79,6 @@ fn main() -> eframe::Result {
     eframe::run_native("Recorrido", opciones, Box::new(move |cc| {
         let ctx = cc.egui_ctx.clone();
         let (n, eventos) = Nucleo::lanzar(Opciones { modelos, datos: None, mudo: true }, move || ctx.request_repaint());
-        Ok(Box::new(Recorrido { app: App::nueva(&cc.egui_ctx, Some(n), eventos, None), paso: 0, desde: Instant::now(), barra: false, leccion: std::env::args().any(|a| a == "leccion") }))
+        Ok(Box::new(Recorrido { app: App::nueva(&cc.egui_ctx, Some(n), eventos, None), paso: 0, desde: Instant::now(), barra: false, leccion: std::env::args().any(|a| a == "leccion"), prueba: std::env::args().any(|a| a == "prueba"), hablo: false, oida: false }))
     }))
 }

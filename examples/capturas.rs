@@ -2,7 +2,7 @@
 //! Uso: cargo run --release --example capturas <carpeta> [zoom]
 //! No carga modelos ni toca los datos del usuario.
 use eframe::egui;
-use ingles::{datos::Datos, gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado::*, Evento, Evento::*}, situaciones::situacion, textos::{ESCRIBIR, ESCUCHAR, LEER}};
+use ingles::{datos::Datos, gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado::*, Evento, Evento::*}, prueba::Habilidad, situaciones::situacion, textos::{ESCRIBIR, ESCUCHAR, LEER}};
 use std::{path::PathBuf, sync::mpsc::channel, time::{Duration, Instant}};
 
 type Escena = (&'static str, fn(&mut App));
@@ -15,7 +15,7 @@ fn varios(a: &mut App, e: impl IntoIterator<Item = Evento>) {
     e.into_iter().for_each(|e| a.recibir(e));
 }
 
-const ESCENAS: [Escena; 20] = [
+const ESCENAS: [Escena; 26] = [
     ("01-inicio-cargando", |_| {}),
     ("02-inicio", |a| a.recibir(Listo(2.0))),
     ("03-charla-empezando", |a| a.conversar(situacion("presentarse").unwrap())),
@@ -45,6 +45,12 @@ const ESCENAS: [Escena; 20] = [
     ("18-leer", |a| a.comprension(&LEER[0])),
     ("19-escribir", |a| a.redactar(&ESCRIBIR[0])),
     ("20-tareas", |a| a.ver(Seccion::Escribir)),
+    ("21-progreso", |a| a.ver(Seccion::Progreso)),
+    ("22-prueba-reglas", |a| a.examinar(Habilidad::Escuchar)),
+    ("23-prueba-escuchar", |a| { a.empezar_prueba(); a.recibir(Estado(Hablando)); }),
+    ("24-prueba-escribir", |a| { a.recibir(Estado(Libre)); a.examinar(Habilidad::Escribir); a.empezar_prueba(); }),
+    ("25-prueba-hablar", |a| { a.examinar(Habilidad::Hablar); a.empezar_prueba(); a.recibir(Estado(Hablando)); a.recibir(Estado(Libre)); }),
+    ("26-prueba-resultado", |a| [true, true, true, true, false, false].into_iter().for_each(|b| a.contestar(b))),
 ];
 
 struct Fotos {
@@ -88,6 +94,8 @@ fn main() -> eframe::Result {
     datos.guardar_error("I work with computers since five years.", "I have worked with computers for five years.").unwrap();
     datos.guardar_error("She don't like it.", "She doesn't like it.").unwrap();
     datos.guardar_leccion("a1-ser", 5, 6).unwrap();
+    datos.guardar_prueba("leer", "A1").unwrap();
+    datos.guardar_prueba("leer", "A2").unwrap();
     datos.guardar_turno("presentarse", "Hi", "Hello").unwrap();
     let opciones = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_app_id("ingles-capturas").with_inner_size([900.0, 780.0]),
