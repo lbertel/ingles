@@ -1,7 +1,7 @@
 //! Prueba real de la ventana: pulsa la barra espaciadora, graba 1,5 s del micrófono y termina.
 //! Uso: cargo run --release --example recorrido     (sin sonido y sin tocar los datos del usuario)
 use eframe::egui::{self, Event, Key, RawInput};
-use ingles::{gui::App, nucleo::{Estado, Nucleo, Opciones}, situaciones::SITUACIONES};
+use ingles::{gui::App, nucleo::{Estado, Nucleo, Opciones}, situaciones::situacion};
 use std::{path::PathBuf, time::{Duration, Instant}};
 
 struct Recorrido {
@@ -32,7 +32,7 @@ impl eframe::App for Recorrido {
         self.app.logic(ctx, marco);
         let (e, t) = (self.app.estado(), self.desde.elapsed());
         match self.paso {
-            0 => { self.app.conversar(&SITUACIONES[1]); self.seguir("elegir situación mientras carga"); }
+            0 => { self.app.conversar(situacion("presentarse").unwrap()); self.seguir("elegir situación mientras carga"); }
             1 if e == Estado::Hablando => self.seguir("el profesor saluda"),
             2 if t > Duration::from_millis(500) => { self.barra = true; self.seguir("barra: interrumpir y grabar"); }
             3 if e == Estado::Grabando => self.seguir("graba"),

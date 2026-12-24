@@ -4,8 +4,9 @@ mod tema;
 
 use crate::{
     datos::{Datos, Error},
+    niveles::{INICIAL, NIVELES, posicion},
     nucleo::{Estado, Evento, Nucleo, Orden},
-    situaciones::{SITUACIONES, Situacion},
+    situaciones::{SITUACIONES, Situacion, del_nivel},
     texto::{cambios, comparable},
     voz::VOCES,
 };
@@ -64,7 +65,10 @@ pub struct App {
     esperando: bool,
     aviso: Option<String>,
     voz: usize,
+    /// Posición en `NIVELES`.
+    nivel: usize,
     pendientes: i64,
+    /// Sesiones de cada situación, en el orden de `SITUACIONES`.
     veces: Vec<i64>,
     situacion: &'static Situacion,
     /// El núcleo ya empezó esta conversación; lo que llegue antes es de la anterior.
@@ -102,6 +106,7 @@ impl App {
             esperando: false,
             aviso: None,
             voz: 0,
+            nivel: INICIAL,
             pendientes: 0,
             veces: vec![0; SITUACIONES.len()],
             situacion: &SITUACIONES[0],
@@ -124,6 +129,9 @@ impl App {
             app.voz = v;
             app.pedir(Orden::Voz(v));
         }
+        let nivel = app.con_datos(|d| d.ajuste("nivel")).flatten();
+        if let Some(n) = nivel.and_then(|n| posicion(&n)) { app.nivel = n; }
+        app.pedir(Orden::Nivel(&NIVELES[app.nivel]));
         app.contar();
         app
     }
@@ -279,6 +287,19 @@ impl App {
                 ui.label(suave(ui, "Voz:"));
             });
         });
+        ui.horizontal(|ui| {
+            ui.label(suave(ui, "Nivel:"));
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (i, n) in NIVELES.iter().enumerate() {
+                if ui.selectable_label(self.nivel == i, n.clave).on_hover_text(n.nombre).clicked() && self.nivel != i {
+                    self.nivel = i;
+                    self.con_datos(|d| d.cambiar_ajuste("nivel", n.clave));
+                    self.pedir(Orden::Nivel(n));
+                }
+            }
+        });
+        let n = &NIVELES[self.nivel];
+        ui.label(suave(ui, format!("{}. {}", n.nombre, n.descripcion)));
         ui.add_space(8.0);
 
         if self.pendientes > 0 {
@@ -303,11 +324,13 @@ impl App {
         let columnas = if ui.available_width() >= 620.0 { 2 } else { 1 };
         let ancho = (ui.available_width() - hueco * (columnas - 1) as f32) / columnas as f32;
         let mut elegida = None;
-        for (fila, grupo) in SITUACIONES.chunks(columnas).enumerate() {
+        let del_nivel: Vec<_> = del_nivel(self.nivel).collect();
+        for grupo in del_nivel.chunks(columnas) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = hueco;
-                for (i, s) in grupo.iter().enumerate() {
-                    if tarjeta_situacion(ui, s, self.veces[fila * columnas + i], ancho) { elegida = Some(s); }
+                for s in grupo {
+                    let i = SITUACIONES.iter().position(|x| x.clave == s.clave).unwrap();
+                    if tarjeta_situacion(ui, s, self.veces[i], ancho) { elegida = Some(*s); }
                 }
             });
             ui.add_space(4.0);
@@ -320,7 +343,7 @@ impl App {
     fn cabecera_charla(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(self.situacion.nombre).size(19.0));
+                ui.label(RichText::new(format!("{}  ·  {}", self.situacion.nombre, NIVELES[self.nivel].clave)).size(19.0));
                 let total = self.situacion.turnos();
                 if total > 0 {
                     let n = self.progreso.min(total);
@@ -377,7 +400,7 @@ impl App {
         }
 
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 92.0), Sense::hover());
-        let mut pulsado = boton_micro(ui, rect.center(), ocupado, grabando, self.nucleo.as_ref().map_or(0.4, |n| n.nivel.leer()));
+        let mut pulsado = boton_micro(ui, rect.center(), ocupado, grabando, self.nucleo.as_ref().map_or(0.4, |n| n.volumen.leer()));
         // Espacio, sin contar la repetición de la tecla ni cuando se escribe o se navega con Tab.
         if ui.memory(|m| m.focused()).is_none() {
             pulsado |= ui.input_mut(|i| {
@@ -735,7 +758,9 @@ fn burbuja(ui: &mut Ui, b: &Burbuja) {
     let t = Tonos::de(ui);
     let (total, margen) = (ui.available_width(), vec2(16.0, 11.0));
     let texto = ui.visuals().text_color();
-    let g = ui.painter().layout(b.texto.trim().to_owned(), FontId::proportional(18.0), texto, total * 0.8 - 2.0 * margen.x);
+    // El modelo a veces separa las frases con saltos de línea.
+    let limpio = b.texto.split_whitespace().collect::<Vec<_>>().join(" ");
+    let g = ui.painter().layout(limpio, FontId::proportional(18.0), texto, total * 0.8 - 2.0 * margen.x);
     let quien = if b.mia { "Tú" } else { "Profesor" };
     let tam = g.size() + 2.0 * margen;
     let (rect, r) = ui.allocate_exact_size(vec2(total, tam.y + 20.0), Sense::hover());
@@ -808,6 +833,7 @@ fn boton_micro(ui: &mut Ui, centro: Pos2, ocupado: bool, grabando: bool, nivel: 
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::situaciones::situacion;
     use std::sync::mpsc::channel;
 
     struct Banco {
@@ -820,7 +846,7 @@ mod pruebas {
             let ctx = Context::default();
             let mut app = App::nueva(&ctx, None, channel().1, None);
             app.recibir(Evento::Listo(1.0));
-            app.conversar(&SITUACIONES[1]);
+            app.conversar(situacion("presentarse").unwrap());
             app.recibir(Evento::Conversacion);
             app.recibir(Evento::Trozo("Hi! What is your name?".into()));
             app.recibir(Evento::FinRespuesta);
@@ -909,7 +935,7 @@ mod pruebas {
     #[test]
     fn lo_de_la_conversacion_anterior_no_se_mezcla() {
         let mut b = Banco::nuevo();
-        b.app.conversar(&SITUACIONES[2]);
+        b.app.conversar(situacion("experiencia").unwrap());
         b.app.recibir(Evento::Trozo("vieja".into()));
         assert!(b.app.burbujas.is_empty());
         b.app.recibir(Evento::Conversacion);

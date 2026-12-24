@@ -1,15 +1,18 @@
 //! Conversación sin ventana, para medir y probar.
 //! Uso: terminal [--mudo] [--situacion clave] --wav a.wav b.wav   con grabaciones
 //!      terminal [--mudo] [--situacion clave] < frases.txt       una frase escrita por línea
+//!      --nivel A1|A2|B1|B2|C1     por defecto, A2
 //! Nunca guarda nada, salvo que INGLES_DATOS indique un archivo.
 use ingles::{
     nucleo::{Evento, Nucleo, Opciones, Orden},
-    situaciones::SITUACIONES,
+    niveles::{INICIAL, NIVELES, posicion},
+    situaciones::{SITUACIONES, situacion as buscar},
 };
 use std::{io::Write, path::PathBuf};
 
 fn main() {
     let (mut mudo, mut con_wav, mut situacion, mut ordenes) = (false, false, &SITUACIONES[0], Vec::new());
+    let mut nivel = &NIVELES[INICIAL];
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match &*a {
@@ -17,10 +20,14 @@ fn main() {
             "--wav" => con_wav = true,
             "--situacion" => {
                 let clave = args.next().unwrap_or_default();
-                situacion = SITUACIONES.iter().find(|s| s.clave == clave).unwrap_or_else(|| {
+                situacion = buscar(&clave).unwrap_or_else(|| {
                     let claves: Vec<_> = SITUACIONES.iter().map(|s| s.clave).collect();
                     salir(&format!("situaciones: {}", claves.join(", ")))
                 });
+            }
+            "--nivel" => {
+                nivel = posicion(&args.next().unwrap_or_default()).map(|i| &NIVELES[i])
+                    .unwrap_or_else(|| salir("niveles: A1, A2, B1, B2, C1"));
             }
             _ if con_wav && !a.starts_with('-') => ordenes.push(Orden::Wav(a.into())),
             _ => salir(&format!("no entiendo «{a}»; el uso está al principio de src/bin/terminal.rs")),
@@ -39,6 +46,7 @@ fn main() {
         },
         || {},
     );
+    nucleo.pedir(Orden::Nivel(nivel));
     nucleo.pedir(Orden::Conversar(situacion));
     ordenes.into_iter().for_each(|o| nucleo.pedir(o));
     nucleo.pedir(Orden::Corregir);

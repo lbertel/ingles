@@ -18,6 +18,7 @@ pub struct Datos {
     db: Connection,
     /// Se crea con el primer turno, para no llenar la base de sesiones vacías.
     sesion: Cell<Option<i64>>,
+    nivel: Cell<&'static str>,
 }
 
 impl Datos {
@@ -29,7 +30,7 @@ impl Datos {
     fn preparar(db: Connection) -> Res<Self> {
         db.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = db.pragma_query_value(None, "user_version", |f| f.get(0))?;
-        if version > 3 { return Err(format!("la base de datos es de una versión más nueva ({version})").into()); }
+        if version > 4 { return Err(format!("la base de datos es de una versión más nueva ({version})").into()); }
         if version < 1 {
             db.execute_batch(
                 "BEGIN;
@@ -70,11 +71,21 @@ impl Datos {
                 COMMIT;",
             )?;
         }
-        Ok(Self { db, sesion: Cell::new(None) })
+        if version < 4 {
+            // Lo anterior a los niveles era siempre A2.
+            db.execute_batch(
+                "BEGIN;
+                ALTER TABLE sesiones ADD COLUMN nivel TEXT NOT NULL DEFAULT 'A2';
+                PRAGMA user_version = 4;
+                COMMIT;",
+            )?;
+        }
+        Ok(Self { db, sesion: Cell::new(None), nivel: Cell::new("A2") })
     }
 
     /// Lo que se guarde a partir de ahora será de otra sesión.
-    pub fn nueva_sesion(&self) {
+    pub fn nueva_sesion(&self, nivel: &'static str) {
+        self.nivel.set(nivel);
         self.sesion.set(None);
     }
 
@@ -97,7 +108,7 @@ impl Datos {
         let id = match self.sesion.get() {
             Some(id) => id,
             None => {
-                self.db.execute("INSERT INTO sesiones(situacion) VALUES (?)", [situacion])?;
+                self.db.execute("INSERT INTO sesiones(situacion, nivel) VALUES (?, ?)", [situacion, self.nivel.get()])?;
                 self.db.last_insert_rowid()
             }
         };

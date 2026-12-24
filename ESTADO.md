@@ -20,6 +20,7 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Sesiones, errores y repaso espaciado en SQLite (`src/datos.rs`), probado con datos simulados; **falta que el usuario use el repaso con su voz.**
 - [x] Seis situaciones con guion (`src/situaciones.rs`), probadas con texto escrito: entrevista completa (16 turnos), presentarse y reunión. Sin probar: experiencia y problema técnico. **Falta que el usuario las use con su voz.**
 - [x] Ventana con egui (`src/gui/`): inicio, conversación, correcciones y repaso (fases 1 y 2 del plan). Probada con teclado simulado, capturas y un recorrido real con micrófono en silencio. **Falta que el usuario la use con su voz.**
+- [x] Fase 3: niveles A1 a C1 (`src/niveles.rs`), con selector en el inicio y 15 situaciones repartidas por nivel. A2 es el inicial y conserva las instrucciones que aprobó el usuario. **Falta que los pruebe con su voz.**
 
 ## La aplicación
 
@@ -28,7 +29,7 @@ cargo build --release
 target/release/ingles                                   # la ventana
 ./instalar.sh                                           # añadirla a fuzzel (solo toca ~/.local; sin ejecutar aún)
 target/release/terminal --mudo --wav a.wav b.wav        # medir con grabaciones, sin sonido ni ventana
-target/release/terminal --mudo --situacion reunion < frases.txt
+target/release/terminal --mudo --nivel B1 --situacion reunion < frases.txt
 cargo test --release                                    # con modelos de voz: -- --include-ignored
 cargo run --release --example recorrido                 # prueba real de la ventana con el micrófono
 cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pantalla con datos ficticios
@@ -37,8 +38,9 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - `nucleo.rs`: toda la sesión en su hilo; recibe `Orden` y emite `Evento`. La ventana y la terminal solo hablan con él y nunca esperan a los modelos.
 - `gui/`: `mod.rs` (pantallas), `tema.rs` (tamaños, contraste mínimo 4,5) y `paleta.rs` (tema del escritorio, de `ajedrez`).
 - `audio.rs` (el micrófono se abre al conversar o repasar y se suelta al terminar), `voz.rs` (Parakeet y Kokoro, este en su hilo), `texto.rs` (frases, comparación y pronunciación), `profesor.rs` (trait `Profesor`; solo existe `Local`, falta `agy`).
-- `situaciones.rs`: cada tema dura dos turnos (pregunta y seguimiento). La aplicación añade al mensaje del usuario una nota entre corchetes con el paso siguiente; no se muestra, no se guarda y no se corrige. Las notas viejas se conservan en la charla para no invalidar la caché del modelo. Pedir que repita no hace avanzar el guion (se detecta por palabras clave).
-- `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, versión 3, se actualiza sola). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; la terminal no guarda nada sin esa variable.
+- `niveles.rs`: instrucciones y velocidad de la voz de cada nivel (A1 0,85; A2 y B1 1; B2 1,05; C1 1,1). El nivel elegido va en `ajustes` y cada sesión guarda el suyo.
+- `situaciones.rs`: cada situación indica en qué niveles se ofrece. Cada tema dura dos turnos (pregunta y seguimiento). La aplicación añade al mensaje del usuario una nota entre corchetes con el paso siguiente; no se muestra, no se guarda y no se corrige. Las notas viejas se conservan en la charla para no invalidar la caché del modelo. Pedir que repita no hace avanzar el guion (se detecta por palabras clave).
+- `datos.rs`: `~/.local/share/ingles/ingles.db` (SQLite del sistema, versión 4, se actualiza sola). Solo texto, nunca audio. `INGLES_DATOS=otro.db` para probar sin tocar los datos del usuario; la terminal no guarda nada sin esa variable.
 - Las correcciones van en grupos de 10 frases y el usuario desmarca las que no dijo así. Repaso de hasta 5: si acierta vuelven a los 3, 7, 14, 30 y 60 días; si falla, al día siguiente.
 - `llama-server` se lanza en un puerto libre y se cierra al salir; el sistema lo termina también si la app muere.
 
@@ -116,6 +118,21 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - Fallos vistos en Gemma: alguna pregunta mal construida («What else you do at work?») y alguna corrección de estilo que no es un error («every day at night» por «every night»).
 - Fallo visto: a «She doesn't like the meeting…», fuera de contexto, el profesor pidió repetir. Y las correcciones a veces cambian lo mal transcrito, no lo mal dicho («computer science five years»).
 
+**Niveles con Gemma** (2026-12-24, mismas 4 grabaciones, charla libre, saludo incluido en las palabras):
+
+| Nivel | Palabras por respuesta | Por frase (máx.) | Palabras de más de 7 letras | Espera mediana |
+|---|---|---|---|---|
+| A1 | 7 | 3,3 (5) | 3 % | 2,24 s |
+| A2 | 11 | 4,5 (8) | 6 % | 2,11 s |
+| B1 | 14 | 5,8 (11) | 6 % | 2,38 s |
+| B2 | 22 | 7,4 (13) | 14 % | 2,20 s |
+| C1 | 21 | 7,4 (16) | 15 % | 2,28 s |
+
+- Se distinguen, pero B2 y C1 se parecen en estas cifras: cambia sobre todo el vocabulario («remuneration», «acumen»). B1 no suele llegar a las dos frases que se le piden.
+- A1 sin instrucciones estrictas preguntaba mal («You like work?»); corregido, 0 casos en 13 respuestas leídas.
+- En A1 el guion a veces pregunta algo ya contestado («Where does your family live?»).
+- Pedir que la reacción sea una frase aparte bajó la espera de B1 y B2 de ~3 s a ~2,3 s.
+
 **Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
 
 ## Modelos de voz descargados
@@ -146,13 +163,12 @@ Cerrar `llama-server` al terminar (Ctrl+C).
 
 ## Siguiente
 
-Plan acordado con el usuario el 2026-12-24 (las fases 1 y 2, ventana y repaso, ya están):
+Plan acordado con el usuario el 2026-12-24 (las fases 1 a 3 ya están: ventana, repaso y niveles):
 
 1. Que el usuario use la ventana con su voz: cortes del micrófono, claridad y correcciones.
-2. **Fase 3, niveles A1 a C1** (el MCER no tiene A3): selector guardado en `ajustes`; vocabulario, longitud, velocidad de la voz y situaciones por nivel. Hoy el profesor está fijo en A2. Medir si Gemma los respeta; en B2 y C1 puede quedarse corto y la alternativa es `agy`.
-3. **Fase 4, lecciones** con objetivos «puedo…», empezando por A1 (repaso breve) y A2.
-4. **Fase 5, prueba de nivel** orientativa y progreso.
-5. Pendientes menores: ampliar `datos/lexico-extra.txt`, `Profesor` con `agy` y medir su cuota.
+2. **Fase 4, lecciones** con objetivos «puedo…», empezando por A1 (repaso breve) y A2.
+3. **Fase 5, prueba de nivel** orientativa y progreso.
+4. Pendientes menores: ampliar `datos/lexico-extra.txt`, `Profesor` con `agy` y medir su cuota.
 
 ## Sin confirmar
 

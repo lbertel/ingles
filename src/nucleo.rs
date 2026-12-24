@@ -2,8 +2,9 @@
 //! Quien la usa (ventana o terminal) nunca espera a los modelos.
 use crate::{
     Res,
-    audio::{Altavoz, Microfono, Nivel},
+    audio::{Altavoz, Microfono, Volumen},
     datos::Datos,
+    niveles::{INICIAL, NIVELES, Nivel},
     profesor::{Local, Mensaje, Profesor},
     situaciones::{Paso, REPETIR, Situacion, pide_repetir},
     texto::{comparable, frases, sacar_frase},
@@ -37,6 +38,8 @@ pub enum Orden {
     Decir(String),
     Callar,
     Voz(usize),
+    /// Vale desde la conversación siguiente; la velocidad de la voz, desde ya.
+    Nivel(&'static Nivel),
     /// Termina la conversación y revisa lo que dijo el usuario.
     Corregir,
     GuardarErrores(Vec<(String, String)>),
@@ -96,7 +99,7 @@ pub struct Opciones {
 pub struct Nucleo {
     ordenes: Sender<Orden>,
     hilo: Option<JoinHandle<()>>,
-    pub nivel: Nivel,
+    pub volumen: Volumen,
 }
 
 impl Nucleo {
@@ -104,18 +107,18 @@ impl Nucleo {
     pub fn lanzar(op: Opciones, avisar: impl Fn() + Send + 'static) -> (Self, Receiver<Evento>) {
         let (ordenes, cola) = channel();
         let (tx, eventos) = channel();
-        let nivel = Nivel::default();
-        let n = nivel.clone();
+        let volumen = Volumen::default();
+        let v = volumen.clone();
         let hilo = std::thread::spawn(move || {
             let emitir = move |e| {
                 let _ = tx.send(e);
                 avisar();
             };
-            if let Err(e) = Sesion::cargar(op, n, &emitir).and_then(|mut s| s.atender(&cola)) {
+            if let Err(e) = Sesion::cargar(op, v, &emitir).and_then(|mut s| s.atender(&cola)) {
                 emitir(Evento::Fallo(e.to_string()));
             }
         });
-        (Self { ordenes, hilo: Some(hilo), nivel }, eventos)
+        (Self { ordenes, hilo: Some(hilo), volumen }, eventos)
     }
 
     pub fn pedir(&self, o: Orden) {
@@ -144,7 +147,8 @@ struct Sesion<'a> {
     altavoz: Altavoz,
     _flujo: cpal::Stream,
     mic: Option<Microfono>,
-    nivel: Nivel,
+    volumen: Volumen,
+    nivel: &'static Nivel,
     datos: Option<Datos>,
     mudo: bool,
     /// `None` en el repaso y en el inicio.
@@ -154,7 +158,7 @@ struct Sesion<'a> {
 }
 
 impl<'a> Sesion<'a> {
-    fn cargar(op: Opciones, nivel: Nivel, emitir: &'a dyn Fn(Evento)) -> Res<Self> {
+    fn cargar(op: Opciones, volumen: Volumen, emitir: &'a dyn Fn(Evento)) -> Res<Self> {
         let t = Instant::now();
         let datos = op.datos.as_deref().map(Datos::abrir).transpose()?;
         let (oido, kokoro, profesor) = std::thread::scope(|s| {
@@ -174,7 +178,8 @@ impl<'a> Sesion<'a> {
             altavoz,
             _flujo,
             mic: None,
-            nivel,
+            volumen,
+            nivel: &NIVELES[INICIAL],
             datos,
             mudo: op.mudo,
             situacion: None,
@@ -228,8 +233,8 @@ impl<'a> Sesion<'a> {
             Orden::Conversar(s) => {
                 self.emitir(Evento::Conversacion);
                 self.situacion = Some(s);
-                self.charla = vec![Mensaje::nuevo("system", s.sistema()), Mensaje::nuevo("user", s.inicio())];
-                if let Some(d) = &self.datos { d.nueva_sesion(); }
+                self.charla = vec![Mensaje::nuevo("system", s.sistema(self.nivel)), Mensaje::nuevo("user", s.inicio())];
+                if let Some(d) = &self.datos { d.nueva_sesion(self.nivel.clave); }
                 // El saludo, además, deja las instrucciones leídas en la caché del modelo.
                 if let Err(e) = self.responder(None) { self.emitir(Evento::TurnoFallido(e.to_string())); }
                 // Sin micrófono aún se puede escribir; Grabar volverá a intentarlo.
@@ -282,6 +287,10 @@ impl<'a> Sesion<'a> {
                 self.pasar_a(Estado::Libre);
             }
             Orden::Voz(v) => self.habla.voz = v,
+            Orden::Nivel(n) => {
+                self.nivel = n;
+                self.habla.velocidad = n.velocidad;
+            }
             Orden::Corregir => {
                 self.habla.callar();
                 self.mic = None;
@@ -308,7 +317,7 @@ impl<'a> Sesion<'a> {
     }
 
     fn abrir_mic(&mut self) -> Res<()> {
-        if self.mic.is_none() { self.mic = Some(Microfono::abrir(self.nivel.clone())?); }
+        if self.mic.is_none() { self.mic = Some(Microfono::abrir(self.volumen.clone())?); }
         Ok(())
     }
 

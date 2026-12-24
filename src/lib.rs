@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod datos;
 pub mod gui;
+pub mod niveles;
 pub mod nucleo;
 pub mod profesor;
 pub mod situaciones;

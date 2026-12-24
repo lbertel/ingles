@@ -19,7 +19,7 @@ Borrador del 2026-12-24. Lo marcado como **propuesta** no lo ha confirmado el us
 - **Voces:** `af_heart` (mujer, la inicial) y `am_fenrir` (hombre), ambas elegidas por el usuario el 2026-12-24. Se puede cambiar de una a otra en los ajustes; en las entrevistas cada una puede ser un personaje (propuesta).
 - No corregir en cada frase: las correcciones se muestran al terminar, para no cortar la fluidez.
 - Espera: la del prototipo (mediana de 1,93 s desde el segundo Enter) le parece adecuada al usuario (2026-12-24). No empeorarla.
-- Nivel del profesor: el del prototipo (instrucciones para A2, frases cortas) le parece adecuado al usuario (2026-12-24).
+- Nivel del profesor: A1, A2, B1, B2 o C1, a elección del usuario; empieza en A2, que le pareció adecuado (2026-12-24).
 
 ## Aprendizaje (propuesta)
 
@@ -52,6 +52,6 @@ El profesor debe ser intercambiable (un trait): local por defecto, `agy` como al
 3. Completar esta especificación con lo aprendido.
 4. Núcleo: sesiones, errores y repaso espaciado con SQLite (primera versión el 2026-12-24).
 5. Interfaz egui (primera versión el 2026-12-24).
-6. Niveles de A1 a C1.
+6. Niveles de A1 a C1 (primera versión el 2026-12-24).
 7. Lecciones por nivel, empezando por A1 y A2.
 8. Prueba de nivel y progreso.

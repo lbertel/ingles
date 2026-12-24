@@ -68,6 +68,7 @@ struct Pedido {
     /// en cada coma y alarga la pausa.
     fonemas: Option<Vec<String>>,
     voz: i32,
+    velocidad: f32,
     turno: usize,
 }
 
@@ -80,6 +81,8 @@ pub struct Habla {
     lexico: Lexico,
     altavoz: Altavoz,
     pub voz: usize,
+    /// 1 es la normal.
+    pub velocidad: f32,
 }
 
 /// Kokoro cargado, antes de tener altavoz: así se puede cargar en paralelo con lo demás.
@@ -130,7 +133,7 @@ impl Habla {
                         &p.texto,
                         &GenerationConfig {
                             sid: p.voz,
-                            speed: 1.0,
+                            speed: p.velocidad,
                             tokens: p.fonemas.map(|f| vec![f]),
                             ..Default::default()
                         },
@@ -145,7 +148,7 @@ impl Habla {
                 f.fetch_sub(1, SeqCst);
             }
         });
-        Self { pedidos: Some(pedidos), hilo: Some(hilo), turno, faltan, lexico, altavoz, voz: 0 }
+        Self { pedidos: Some(pedidos), hilo: Some(hilo), turno, faltan, lexico, altavoz, voz: 0, velocidad: 1.0 }
     }
 
     /// Pone una frase en cola; devuelve las palabras que no se podrán pronunciar.
@@ -154,7 +157,7 @@ impl Habla {
         if !texto.is_empty() {
             self.faltan.fetch_add(1, SeqCst);
             let fonemas = (!self.lexico.completo(&texto)).then(|| self.lexico.fonemas(&texto));
-            let p = Pedido { texto, fonemas, voz: VOCES[self.voz].1, turno: self.turno.load(SeqCst) };
+            let p = Pedido { texto, fonemas, voz: VOCES[self.voz].1, velocidad: self.velocidad, turno: self.turno.load(SeqCst) };
             let _ = self.pedidos.as_ref().unwrap().send(p);
         }
         faltan

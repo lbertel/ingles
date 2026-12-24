@@ -2,7 +2,7 @@
 //! Uso: cargo run --release --example capturas <carpeta> [zoom]
 //! No carga modelos ni toca los datos del usuario.
 use eframe::egui;
-use ingles::{datos::Datos, gui::App, nucleo::{Estado::*, Evento, Evento::*}, situaciones::SITUACIONES};
+use ingles::{datos::Datos, gui::App, nucleo::{Estado::*, Evento, Evento::*}, situaciones::situacion};
 use std::{path::PathBuf, sync::mpsc::channel, time::{Duration, Instant}};
 
 type Escena = (&'static str, fn(&mut App));
@@ -18,7 +18,7 @@ fn varios(a: &mut App, e: impl IntoIterator<Item = Evento>) {
 const ESCENAS: [Escena; 11] = [
     ("01-inicio-cargando", |_| {}),
     ("02-inicio", |a| a.recibir(Listo(2.0))),
-    ("03-charla-empezando", |a| a.conversar(&SITUACIONES[1])),
+    ("03-charla-empezando", |a| a.conversar(situacion("presentarse").unwrap())),
     ("04-charla", |a| varios(a, [
         Conversacion, Estado(Pensando), Trozo("Hi there! Nice to meet you. What is your name?".into()), FinRespuesta, Estado(Hablando),
         tu("Hello, my name is Luis and I am from Colombia."), Progreso(1),
