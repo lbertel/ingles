@@ -7,6 +7,7 @@ mod lecciones_mas;
 pub mod niveles;
 pub mod nucleo;
 pub mod profesor;
+pub mod prueba;
 pub mod situaciones;
 pub mod texto;
 pub mod textos;

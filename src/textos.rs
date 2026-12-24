@@ -37,7 +37,7 @@ const fn p(texto: &'static str, opciones: [&'static str; 3], correcta: usize) ->
     Pregunta { texto, opciones, correcta }
 }
 
-pub static ESCUCHAR: [Texto; 12] = [
+pub static ESCUCHAR: [Texto; 17] = [
     Texto {
         clave: "oir-a1-cafe", nivel: 0, titulo: "En la cafetería",
         lineas: &[
@@ -254,9 +254,100 @@ pub static ESCUCHAR: [Texto; 12] = [
         vocabulario: &[("to take charge", "tomar el mando"), ("to grind to a halt", "paralizarse"), ("dependence", "dependencia")],
         dictado: Some("The trouble starts when a leader treats every single day as a crisis."),
     },
+    Texto {
+        clave: "oir-a1-telefono", nivel: 0, titulo: "Dame tu número",
+        lineas: &[
+            (0, "Hi, Mark. What is your phone number?"),
+            (1, "It is five, five, five, three, two, one."),
+            (0, "Thank you. Can I call you in the morning?"),
+            (1, "No, I work in the morning. Call me at six in the evening."),
+            (0, "Okay. Do you have email?"),
+            (1, "Yes, but I like the phone."),
+        ],
+        preguntas: [
+            p("What does the woman ask for first?", ["His address", "His name", "His phone number"], 2),
+            p("When can she call him?", ["In the evening", "In the morning", "At night"], 0),
+            p("Why can't he talk in the morning?", ["He sleeps", "He works", "He has no phone"], 1),
+        ],
+        vocabulario: &[("phone number", "número de teléfono"), ("evening", "tarde, desde las seis")],
+        dictado: Some("I work in the morning."),
+    },
+    Texto {
+        clave: "oir-a2-medico", nivel: 1, titulo: "En el médico",
+        lineas: &[
+            (0, "Good morning. What is the problem?"),
+            (1, "I have a headache and I feel tired all the time."),
+            (0, "When did it start?"),
+            (1, "About two weeks ago, when I changed my job."),
+            (0, "How many hours do you sleep?"),
+            (1, "Only five. I work on the computer until midnight."),
+            (0, "You should turn it off earlier and drink more water. Come back in ten days."),
+        ],
+        preguntas: [
+            p("When did the problem start?", ["Two weeks ago", "Ten days ago", "Five hours ago"], 0),
+            p("What does the man do until midnight?", ["He watches movies", "He works on the computer", "He reads"], 1),
+            p("What does the doctor say?", ["Take a pill", "Change your job", "Turn off the computer earlier"], 2),
+        ],
+        vocabulario: &[("headache", "dolor de cabeza"), ("tired", "cansado"), ("midnight", "medianoche")],
+        dictado: Some("I feel tired all the time."),
+    },
+    Texto {
+        clave: "oir-b1-queja", nivel: 2, titulo: "Devolver una compra",
+        lineas: &[
+            (1, "Hello. I bought these headphones last week, and they have already stopped working."),
+            (0, "I am sorry to hear that. Have you tried charging them with a different cable?"),
+            (1, "Yes, I tried two, but nothing changed. I would like my money back."),
+            (0, "Without the receipt I can only offer you a new pair. Do you have it with you?"),
+            (1, "I left it at home. If I bring it tomorrow, can you return the money?"),
+            (0, "Of course. You have thirty days, so there is no need to hurry."),
+        ],
+        preguntas: [
+            p("What is wrong with the headphones?", ["They are the wrong color", "They don't work", "They are too big"], 1),
+            p("What does the man want?", ["His money back", "A new cable", "A new pair"], 0),
+            p("What does he need to bring?", ["The box", "His passport", "The receipt"], 2),
+        ],
+        vocabulario: &[("headphones", "auriculares"), ("receipt", "recibo, tique"), ("to charge", "cargar")],
+        dictado: Some("I would like my money back."),
+    },
+    Texto {
+        clave: "oir-b2-carrera", nivel: 3, titulo: "¿Ascender o no?",
+        lineas: &[
+            (0, "I heard you turned down the promotion. I must admit I was surprised."),
+            (1, "So was my manager. But I would have spent my days in meetings instead of doing what I am good at."),
+            (0, "Don't you worry that you will regret it, though? These chances don't come up often."),
+            (1, "I thought about that a lot. In the end, I asked whether I could lead a project without managing people."),
+            (0, "And they went for it?"),
+            (1, "They did, on the condition that I train two junior colleagues. It turned out better than I expected."),
+        ],
+        preguntas: [
+            p("Why did the man say no to the promotion?", ["The salary was too low", "He would have had to move", "He would have spent his time in meetings"], 2),
+            p("What did he ask for instead?", ["To lead a project", "To work fewer hours", "To change departments"], 0),
+            p("What was the company's condition?", ["Staying for two years", "Training two colleagues", "Working on weekends"], 1),
+        ],
+        vocabulario: &[("to turn down", "rechazar"), ("promotion", "ascenso"), ("to regret", "arrepentirse")],
+        dictado: Some("It turned out better than I expected."),
+    },
+    Texto {
+        clave: "oir-c1-remoto", nivel: 4, titulo: "Lo que se pierde a distancia",
+        lineas: &[
+            (0, "Output has not dropped since everyone went remote, so I fail to see what the fuss is about."),
+            (1, "Output is the easy part to measure. What has quietly vanished is the way juniors used to pick things up by overhearing us."),
+            (0, "Isn't that a rather romantic view of the office? Most of what I overheard was gossip."),
+            (1, "Perhaps, but the few useful bits were the ones nobody would have thought to write down."),
+            (0, "Then the answer is to teach on purpose, not to drag everybody back and hope for the best."),
+            (1, "I could live with that, provided someone is actually given the time to do it."),
+        ],
+        preguntas: [
+            p("What does the man say has been lost?", ["The speed of the work", "The informal learning of younger workers", "The trust between managers"], 1),
+            p("What does the woman think of returning to the office?", ["It is not the right solution", "It is urgent", "It would raise output"], 0),
+            p("Under what condition does the man agree?", ["If salaries go up", "If everybody returns", "If someone gets time to teach"], 2),
+        ],
+        vocabulario: &[("fuss", "alboroto"), ("to overhear", "oír por casualidad"), ("gossip", "cotilleo"), ("provided", "siempre que")],
+        dictado: Some("I could live with that, provided someone is actually given the time to do it."),
+    },
 ];
 
-pub static LEER: [Texto; 12] = [
+pub static LEER: [Texto; 17] = [
     Texto {
         clave: "leer-a1-kate", nivel: 0, titulo: "Un día de Kate",
         lineas: &[
@@ -437,6 +528,81 @@ pub static LEER: [Texto; 12] = [
         vocabulario: &[("to spare", "ahorrar"), ("to erode", "desgastar"), ("to lament", "lamentar"), ("to vanish", "desaparecer")],
         dictado: None,
     },
+    Texto {
+        clave: "leer-a1-restaurante", nivel: 0, titulo: "Un restaurante pequeño",
+        lineas: &[
+            (0, "The Green Table is a small restaurant near the river. It is open every day, but it is closed on Monday."),
+            (0, "They have soup, fish, rice and salad. The fish is very good. A lunch is twelve dollars, and water is free."),
+            (0, "The owner is Rosa. She is from Mexico and she speaks Spanish and English."),
+        ],
+        preguntas: [
+            p("When is the restaurant closed?", ["On Monday", "On Sunday", "On Friday"], 0),
+            p("How much is a lunch?", ["Two dollars", "Ten dollars", "Twelve dollars"], 2),
+            p("Where is Rosa from?", ["Spain", "Mexico", "The United States"], 1),
+        ],
+        vocabulario: &[("near", "cerca de"), ("owner", "propietaria"), ("free", "gratis")],
+        dictado: None,
+    },
+    Texto {
+        clave: "leer-a2-viaje", nivel: 1, titulo: "Un viaje con sorpresa",
+        lineas: &[
+            (0, "Last summer Emma flew to Italy. When she arrived in Rome, her suitcase was not there. The airline had sent it to Paris."),
+            (0, "She only had her passport, her phone and a book. She bought a T-shirt and a toothbrush and decided to enjoy the city."),
+            (0, "The suitcase arrived three days later. Now Emma always travels with one small bag, and she says it is much easier."),
+        ],
+        preguntas: [
+            p("Where was Emma's suitcase?", ["In Rome", "In Paris", "At home"], 1),
+            p("What did Emma do without her suitcase?", ["She went back home", "She stayed in the airport", "She enjoyed the city"], 2),
+            p("How does she travel now?", ["With one small bag", "With two suitcases", "By train"], 0),
+        ],
+        vocabulario: &[("suitcase", "maleta"), ("airline", "aerolínea"), ("toothbrush", "cepillo de dientes")],
+        dictado: None,
+    },
+    Texto {
+        clave: "leer-b1-idiomas", nivel: 2, titulo: "Aprender un idioma de adulto",
+        lineas: &[
+            (0, "Many adults believe they are too old to learn a language. It is true that children usually end up with a better accent, but adults have advantages too."),
+            (0, "They already know how to study, they understand grammar more quickly, and they can choose topics that matter to them. What they often lack is time, and the courage to make mistakes in public."),
+            (0, "Teachers recommend short sessions every day instead of one long class a week. Speaking from the beginning, even badly, helps you notice what you still need to learn."),
+        ],
+        preguntas: [
+            p("What do children usually do better?", ["Pronunciation", "Grammar", "Studying"], 0),
+            p("What do adults often lack?", ["Interesting topics", "Good teachers", "Time and courage"], 2),
+            p("What do teachers recommend?", ["One long class a week", "Short sessions every day", "Waiting before you speak"], 1),
+        ],
+        vocabulario: &[("to lack", "carecer de"), ("courage", "valor"), ("to notice", "darse cuenta de")],
+        dictado: None,
+    },
+    Texto {
+        clave: "leer-b2-ciudades", nivel: 3, titulo: "Ciudades sin coches",
+        lineas: &[
+            (0, "When a city closes its center to cars, shop owners are usually the first to protest. They fear that customers who cannot park nearby will simply go elsewhere."),
+            (0, "In many cases the opposite happens. People on foot spend less per visit, but they come back more often, and streets that were once noisy become places where they want to stay."),
+            (0, "That said, the benefits are not shared equally. Rents tend to rise, and those who live on the outskirts with poor public transport may find the center harder to reach than before."),
+        ],
+        preguntas: [
+            p("Why do shop owners protest at first?", ["They dislike noise", "They are afraid of losing customers", "They have to pay more taxes"], 1),
+            p("How do people on foot behave?", ["They spend more each time", "They never return", "They return more often"], 2),
+            p("Who may be worse off?", ["People who live far from the center", "Tourists", "Shop owners in the center"], 0),
+        ],
+        vocabulario: &[("elsewhere", "a otra parte"), ("outskirts", "afueras"), ("that said", "dicho esto")],
+        dictado: None,
+    },
+    Texto {
+        clave: "leer-c1-expertos", nivel: 4, titulo: "Por qué fallan los expertos",
+        lineas: &[
+            (0, "Experts who appear on television make predictions that are, on the whole, barely better than chance. This is less an indictment of expertise than of the medium, which rewards certainty and has little patience for caveats."),
+            (0, "Those who do predict well share an unglamorous habit: they revise their views in small steps as evidence comes in, and they keep score. Few of them would make compelling guests."),
+            (0, "We might therefore be wise to distrust not the expert who hesitates, but the one who never does."),
+        ],
+        preguntas: [
+            p("According to the writer, what does television reward?", ["Accuracy", "Modesty", "Certainty"], 2),
+            p("What do good predictors do?", ["They change their views gradually", "They never change their minds", "They avoid evidence"], 0),
+            p("Whom should we distrust?", ["Experts who hesitate", "Experts who never doubt", "All experts"], 1),
+        ],
+        vocabulario: &[("indictment", "acusación, crítica"), ("caveat", "salvedad"), ("compelling", "cautivador"), ("to hesitate", "dudar")],
+        dictado: None,
+    },
 ];
 
 const fn t(clave: &'static str, nivel: usize, titulo: &'static str, encargo: &'static str, palabras: (usize, usize), ayudas: &'static [&'static str]) -> Tarea {
@@ -491,7 +657,7 @@ mod pruebas {
             assert!(ESCUCHAR.iter().any(|x| x.nivel == n) && LEER.iter().any(|x| x.nivel == n) && ESCRIBIR.iter().any(|x| x.nivel == n));
         }
         // La respuesta correcta no está siempre en el mismo sitio.
-        assert!(posiciones.iter().all(|n| (18..=30).contains(n)), "{posiciones:?}");
+        assert!(posiciones.iter().all(|n| (25..=43).contains(n)), "{posiciones:?}");
     }
 
     /// Necesita el léxico del modelo: cargo test --release -- --ignored
