@@ -30,6 +30,14 @@ Requisito del usuario (2026-12-24): escuchar, leer, escribir y hablar, para apre
 - **Escribir:** tareas con ayudas y tamaño orientativo; el profesor corrige frase por frase y los errores van al repaso.
 - **Hablar:** conversaciones por situaciones y ejercicios de las lecciones.
 
+## Traducir y vocabulario
+
+Pedido por el usuario (2026-12-27).
+
+- **Traducir:** pegar un texto en inglés y ver cada frase en español y por qué se dice así, según el nivel. En local; el texto no se envía ni se guarda.
+- **Vocabulario:** listas por tema y nivel, con voz; elegir el significado y completar el ejemplo por escrito.
+- Practicar las palabras de los textos pegados (propuesta).
+
 ## Aprendizaje (propuesta)
 
 - **Prueba inicial** corta para situarse entre A1 y A2. Primera meta: un A2 sólido.

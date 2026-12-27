@@ -1,6 +1,6 @@
 # Estado del trabajo
 
-Actualizado: 2026-12-24. Mantenerlo corto: qué hay, qué se midió y qué sigue.
+Actualizado: 2026-12-27. Mantenerlo corto: qué hay, qué se midió y qué sigue.
 
 ## Equipo
 
@@ -25,6 +25,8 @@ i7-8700 (6 núcleos, 12 hilos, AVX2), 31 GB de RAM, sin tarjeta gráfica dedicad
 - [x] Las cuatro habilidades (pedido por el usuario el 2026-12-24), de A1 a C1 (`src/textos.rs`): **escuchar** (17 diálogos con dos voces, preguntas y dictado), **leer** (17 textos con vocabulario y preguntas) y **escribir** (13 tareas que corrige Gemma). Hablar son las conversaciones y las lecciones. **Falta que el usuario las pruebe.**
 - [x] Fase 5: prueba de nivel orientativa por habilidad (`src/prueba.rs`, 100 preguntas) y sección «Progreso». Comprobada con pruebas automáticas y un recorrido real con micrófono (una pregunta). **Falta que el usuario la haga; el nivel que da no se ha contrastado con ningún examen.**
 - [x] Profesor a elegir en «Conversar» (pedido por el usuario el 2026-12-24): **en este PC** (Gemma, por defecto) o **en la nube** (`agy`, claude-sonnet-5-5-low). Probado con grabaciones y texto escrito; la ventana, con pruebas y capturas. El usuario lo probó el 2026-12-24: **nota la diferencia; la nube es más propositiva y la conversación, más fluida.**
+- [x] Sección «Traducir» (pedido por el usuario el 2026-12-27): se pega un texto en inglés (hasta 400 palabras) y Gemma da, frase por frase, la traducción y por qué se dice así, según el nivel (`src/explicar.rs`, `src/gui/traducir.rs`). Medido con texto escrito; la ventana, con pruebas y capturas. **Falta que el usuario la use.**
+- [x] Sección «Vocabulario» (pedido el 2026-12-27): 15 listas de 8 palabras, 3 por nivel (`src/vocabulario.rs`, `src/gui/vocabulario.rs`). Primero se reconoce el significado y después se completa el ejemplo por escrito. **Falta que el usuario la use y opine de las palabras.**
 
 ## La aplicación
 
@@ -33,6 +35,7 @@ cargo build --release
 target/release/ingles                                   # la ventana
 ./instalar.sh                                           # añadirla a fuzzel (solo toca ~/.local; instalada el 2026-12-24, repetir tras cada cambio)
 target/release/terminal --mudo --wav a.wav b.wav        # medir con grabaciones, sin sonido ni ventana
+target/release/terminal --mudo --nivel A2 --explicar < texto.txt   # traducir y explicar
 target/release/terminal --mudo --nivel B1 --situacion reunion < frases.txt
 cargo test --release                                    # con modelos de voz: -- --include-ignored
 cargo run --release --example recorrido [leccion|prueba] # prueba real de la ventana con el micrófono
@@ -47,6 +50,8 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - `textos.rs`: contenido de escuchar, leer y escribir. En los diálogos la voz 0 es siempre mujer y la 1 hombre, porque las preguntas los nombran. El texto del diálogo se enseña después del dictado. Al añadir contenido, pasar las pruebas con `--include-ignored`: comprueban que Kokoro conoce todas las palabras.
 - Los resultados de lecciones, escuchar, leer y escribir van en la tabla `lecciones`, con el prefijo de la clave (`a1-`, `oir-`, `leer-`, `escribir-`). Los borradores de redacción, en `ajustes` (`borrador-…`). Los errores de las redacciones van al mismo repaso que los de hablar.
 - `prueba.rs`: 5 preguntas por nivel y habilidad; con 4 aciertos se pasa y con 2 fallos termina. No opina el modelo: escuchar y leer son de elegir, escribir es completar huecos y hablar es repetir de memoria una frase oída una vez (vale con 4 de cada 5 palabras en orden). El audio va siempre a velocidad normal. Las preguntas son fijas y no se enseñan las respuestas, para poder repetirla. Cada resultado va en la tabla `pruebas` (nivel vacío: no superó A1).
+- `explicar.rs`: la ventana pide las frases de una en una (`Orden::Explicar`), y solo desde el inicio: así se puede parar y no retrasa otra actividad más de una frase. El texto va antes que la frase en el mensaje para aprovechar la caché. Siempre en local, y no se guarda. No dejar que Gemma nombre tiempos verbales del español: se equivocaba.
+- `vocabulario.rs`: el ejemplo contiene la palabra una sola vez y en la misma forma; de ahí sale el hueco. Lo fallado vuelve al final y no puntúa; lo mal escrito va al repaso de siempre, como frase. Resultados en `lecciones`, con el prefijo `voc-`. Al añadir listas, pasar las pruebas con `--include-ignored`.
 - En los ejercicios hablados, evitar frases en las que el tiempo verbal no se oye: «missed my» se transcribe a veces «miss my».
 - Corregir una redacción desde la terminal: `terminal --redaccion < texto.txt`.
 - `datos/lexico-extra.txt` también corrige palabras que Kokoro dice mal: «live» sonaba «laiv».
@@ -157,6 +162,8 @@ cargo run --release --example capturas <carpeta> [zoom] # imágenes de cada pant
 - En A1, Gemma también rompía las reacciones («A cat nice»); corregido en las instrucciones, 0 casos en las 17 respuestas leídas después. Siguen saliendo preguntas sosas o fuera de lugar («Are you young?»).
 
 **Redacción** (2026-12-24, un solo texto de A1 a A2 con 6 frases): Gemma corrigió los 5 errores y no tocó la frase correcta (la mayúscula de «sunday» no se marca, porque se ignoran). Sin medir en B1 o más.
+
+**Traducir y explicar** (2026-12-27, nivel A2, frases sueltas escritas): 7,8 a 12 s por frase (4 frases) con las instrucciones actuales; con las primeras, 11 a 16 s (6 frases). Leído a mano: las 6 traducciones, bien; en la primera versión llamó «imperfecto de subjuntivo» a «hubiera sabido»; en la actual, 0 errores en 9 explicaciones. Es una muestra pequeña y no se ha medido con un texto largo.
 
 **Micrófono:** la webcam C270 se duerme y puede tardar más de 1 s en entregar audio; hay que esperar a la primera muestra antes de avisar al usuario. Conviene mantenerla abierta durante la sesión.
 

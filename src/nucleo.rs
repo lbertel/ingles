@@ -4,6 +4,7 @@ use crate::{
     Res,
     audio::{Altavoz, Microfono, Volumen},
     datos::Datos,
+    explicar::{self, Explicacion},
     niveles::{INICIAL, NIVELES, Nivel},
     profesor::{Local, Mensaje, Nube, Profesor},
     situaciones::{Paso, REPETIR, Situacion, pide_repetir},
@@ -12,7 +13,7 @@ use crate::{
 };
 use std::{
     path::PathBuf,
-    sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    sync::{Arc, mpsc::{Receiver, RecvTimeoutError, Sender, channel}},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -51,6 +52,9 @@ pub enum Orden {
     /// Revisa un texto escrito por el usuario.
     CorregirTexto(String),
     GuardarErrores(Vec<(String, String)>),
+    /// Traduce y explica una frase de un texto. Va de una en una para que quien pide pueda parar.
+    /// `vez` vuelve en la respuesta: distingue los textos.
+    Explicar { vez: usize, texto: Arc<str>, frase: String },
     /// Vuelve al inicio: suelta el micrófono.
     Dejar,
     Salir,
@@ -97,6 +101,7 @@ pub enum Evento {
     Correccion { dicho: String, correcto: String },
     /// Frases que el profesor no supo revisar.
     FinCorrecciones { sin_revisar: usize },
+    Explicada { vez: usize, r: Result<Explicacion, String> },
 }
 
 pub struct Opciones {
@@ -341,6 +346,15 @@ impl<'a> Sesion<'a> {
             Orden::GuardarErrores(v) => if let Some(d) = &self.datos {
                 for (dicho, correcto) in &v { d.guardar_error(dicho, correcto)?; }
                 self.emitir(Evento::Guardados);
+            }
+            Orden::Explicar { vez, texto, frase } => {
+                // No calla la voz: puede estar leyendo una frase ya explicada.
+                self.pasar_a(Estado::Pensando);
+                let pide = [Mensaje::nuevo("user", explicar::pregunta(self.nivel, &texto, &frase))];
+                let r = self.profesor.responder(&pide, 0.0, &mut |_| {}).map_err(|e| e.to_string())
+                    .and_then(|r| explicar::leer(&r).ok_or_else(|| "el profesor contestó algo que no se entiende".into()));
+                self.emitir(Evento::Explicada { vez, r });
+                self.reposo();
             }
             Orden::Dejar => {
                 self.habla.callar();

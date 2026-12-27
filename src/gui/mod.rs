@@ -1,6 +1,8 @@
 //! La ventana. Solo dibuja y pide cosas al núcleo; nunca espera a los modelos.
 mod paleta;
 mod tema;
+mod traducir;
+mod vocabulario;
 
 use crate::{
     datos::{Datos, Error},
@@ -95,6 +97,8 @@ pub enum Seccion {
     Escuchar,
     Leer,
     Escribir,
+    Vocabulario,
+    Traducir,
     Progreso,
 }
 
@@ -116,6 +120,7 @@ enum Pantalla {
     Leccion(Clase),
     Comprension(Comprension),
     Redaccion(&'static Tarea),
+    Vocabulario(vocabulario::Practica),
     Inicio,
     Charla,
     Correcciones,
@@ -170,6 +175,8 @@ pub struct App {
     revisado: bool,
     sin_revisar: usize,
     correcciones: Vec<Correccion>,
+    /// El texto pegado y lo que lleva explicado: se conserva al cambiar de pantalla.
+    analisis: traducir::Analisis,
 }
 
 impl App {
@@ -215,6 +222,7 @@ impl App {
             revisado: false,
             sin_revisar: 0,
             correcciones: Vec::new(),
+            analisis: Default::default(),
         };
         let voz = app.con_datos(|d| d.ajuste("voz")).flatten();
         if let Some(v) = voz.and_then(|v| VOCES.iter().position(|x| x.0 == v)) {
@@ -334,6 +342,7 @@ impl App {
                     if n > 0 && sin_revisar < n { self.con_datos(|d| d.guardar_leccion(t.clave, bien, n)); }
                 }
             }
+            Evento::Explicada { vez, r } => self.explicada(vez, r),
             Evento::Guardados => self.contar(),
             Evento::Tiempos { .. } | Evento::Trozo(_) | Evento::Progreso(_) | Evento::Revisando(_)
             | Evento::Correccion { .. } | Evento::FinCorrecciones { .. } => {}
@@ -530,6 +539,7 @@ impl App {
         (self.aviso, self.escrito) = (None, None);
         self.pedir(Orden::Dejar);
         self.contar();
+        self.seguir_explicando();
     }
 
     // --- Dibujo ---
@@ -584,8 +594,11 @@ impl App {
 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
+            // Más estrechos que un botón normal: así caben todos en una línea.
+            ui.spacing_mut().button_padding.x = 9.0;
             for (s, texto) in [(Seccion::Conversar, "Conversar"), (Seccion::Lecciones, "Lecciones"), (Seccion::Escuchar, "Escuchar"),
-                (Seccion::Leer, "Leer"), (Seccion::Escribir, "Escribir"), (Seccion::Progreso, "Progreso")] {
+                (Seccion::Leer, "Leer"), (Seccion::Escribir, "Escribir"),
+                (Seccion::Vocabulario, "Vocabulario"), (Seccion::Traducir, "Traducir"), (Seccion::Progreso, "Progreso")] {
                 if ui.selectable_label(self.seccion == s, texto).clicked() { self.seccion = s; }
             }
         });
@@ -596,6 +609,8 @@ impl App {
             Seccion::Escuchar => return self.lista_textos(ui, &ESCUCHAR, "Oyes un diálogo, respondes y escribes una frase de oído"),
             Seccion::Leer => return self.lista_textos(ui, &LEER, "Lees un texto corto y respondes tres preguntas"),
             Seccion::Escribir => return self.lista_tareas(ui),
+            Seccion::Vocabulario => return self.lista_vocabulario(ui),
+            Seccion::Traducir => return self.traducir(ui),
             Seccion::Progreso => return self.progreso(ui),
         }
 
@@ -1465,6 +1480,11 @@ impl App {
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_comprension(ui)));
                 });
             }
+            Pantalla::Vocabulario(_) => {
+                CentralPanel::default().show(ui, |ui| {
+                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_vocabulario(ui)));
+                });
+            }
             Pantalla::Redaccion(_) => {
                 CentralPanel::default().show(ui, |ui| {
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| columna(ui, |ui| self.pantalla_redaccion(ui)));
@@ -1852,5 +1872,75 @@ mod pruebas {
         }
         let Pantalla::Prueba(p) = &b.app.pantalla else { panic!() };
         assert_eq!((p.examen.nivel, p.examen.i, &*p.escrito, p.resultado), (0, 2, "", None));
+    }
+
+    #[test]
+    fn traducir_frase_por_frase() {
+        use crate::explicar::Explicacion;
+        let mut b = Banco::nuevo();
+        b.app.ver(Seccion::Traducir);
+        let pedidas = |b: &Banco| b.app.pedidas.borrow_mut().drain(..)
+            .filter_map(|o| if let Orden::Explicar { vez, frase, .. } = o { Some((vez, frase)) } else { None }).collect::<Vec<_>>();
+        let bien = |t: &str| Ok(Explicacion { traduccion: t.into(), motivos: vec!["«I»: x".into()] });
+        b.app.explicar("I am here. You are there. Bye.");
+        assert_eq!(pedidas(&b), [(1, "I am here.".into())]);
+        // En otra pantalla no se pide la siguiente; al volver, sigue.
+        b.app.examinar(Habilidad::Leer);
+        b.app.recibir(Evento::Explicada { vez: 1, r: bien("Estoy aquí.") });
+        assert!(pedidas(&b).is_empty());
+        b.app.inicio();
+        assert_eq!(pedidas(&b), [(1, "You are there.".into())]);
+        b.cuadro(vec![]);
+        // Un fallo para, y se puede seguir.
+        b.app.recibir(Evento::Explicada { vez: 1, r: Err("x".into()) });
+        assert!(pedidas(&b).is_empty() && b.app.aviso.is_some());
+        b.app.reanudar();
+        assert_eq!(pedidas(&b), [(1, "You are there.".into())]);
+        // Lo que llega de un texto anterior no se mezcla con el nuevo.
+        b.app.explicar("New text.");
+        assert_eq!(pedidas(&b), [(2, "New text.".into())]);
+        b.app.recibir(Evento::Explicada { vez: 1, r: bien("viejo") });
+        assert!(b.app.analisis.hechas.is_empty());
+        b.app.recibir(Evento::Explicada { vez: 2, r: bien("Texto nuevo.") });
+        b.cuadro(vec![]);
+        assert!(pedidas(&b).is_empty() && b.app.analisis.hechas.len() == 1);
+    }
+
+    #[test]
+    fn vocabulario_completo() {
+        use crate::vocabulario::LISTAS;
+        let mut b = Banco::nuevo();
+        let ruta = std::env::temp_dir().join(format!("ingles-vocabulario-{}.db", std::process::id()));
+        b.app.datos = Some(Datos::abrir(&ruta).unwrap());
+        let l = &LISTAS[0];
+        b.app.vocabulario(l);
+        b.cuadro(vec![]);
+        b.tecla(Key::Enter, false);
+        let mut hechas = 0;
+        loop {
+            let Pantalla::Vocabulario(p) = &b.app.pantalla else { panic!() };
+            let Some(a) = p.actual() else { break };
+            let palabra = &l.palabras[a.palabra];
+            hechas += 1;
+            // Falla una de cada clase; vuelven al final y entonces acierta.
+            let bien = hechas != 2 && hechas != 10;
+            if a.escribir {
+                b.cuadro(vec![]);
+                b.cuadro(vec![Event::Text(if bien { palabra.en } else { "wrong" }.into())]);
+                b.tecla(Key::Enter, false);
+            } else {
+                let i = p.opciones().iter().position(|o| (*o == palabra.es) == bien).unwrap();
+                b.app.elegir_significado(i);
+            }
+            b.cuadro(vec![]);
+            b.tecla(Key::Enter, false);
+        }
+        b.cuadro(vec![]);
+        b.app.inicio();
+        // Solo la frase mal escrita va al repaso.
+        let repaso = b.app.con_datos(|d| d.pendientes(9)).unwrap();
+        std::fs::remove_file(&ruta).unwrap();
+        assert_eq!((hechas, b.app.hechas.get(l.clave)), (18, Some(&(14, 16))));
+        assert!(repaso.len() == 1 && repaso[0].dicho.contains("wrong"));
     }
 }

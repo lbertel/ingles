@@ -2,7 +2,7 @@
 //! Uso: cargo run --release --example capturas <carpeta> [zoom]
 //! No carga modelos ni toca los datos del usuario.
 use eframe::egui;
-use ingles::{datos::Datos, gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado::*, Evento, Evento::*}, prueba::Habilidad, situaciones::situacion, textos::{ESCRIBIR, ESCUCHAR, LEER}};
+use ingles::{datos::Datos, explicar::Explicacion, gui::{App, Seccion}, lecciones::LECCIONES, nucleo::{Estado::*, Evento, Evento::*}, prueba::Habilidad, situaciones::situacion, textos::{ESCRIBIR, ESCUCHAR, LEER}, vocabulario::LISTAS};
 use std::{path::PathBuf, sync::mpsc::channel, time::{Duration, Instant}};
 
 type Escena = (&'static str, fn(&mut App));
@@ -15,7 +15,7 @@ fn varios(a: &mut App, e: impl IntoIterator<Item = Evento>) {
     e.into_iter().for_each(|e| a.recibir(e));
 }
 
-const ESCENAS: [Escena; 28] = [
+const ESCENAS: [Escena; 34] = [
     ("01-inicio-cargando", |_| {}),
     ("02-inicio", |a| a.recibir(Listo(2.0))),
     ("03-charla-empezando", |a| a.conversar(situacion("presentarse").unwrap())),
@@ -53,6 +53,19 @@ const ESCENAS: [Escena; 28] = [
     ("27-inicio-nube", |a| { a.ver(Seccion::Conversar); a.elegir_profesor(true); }),
     ("28-charla-nube", |a| { a.conversar(situacion("presentarse").unwrap()); varios(a, [Conversacion, EnNube(true), Trozo("Hi there! What is your name?".into()), FinRespuesta, Estado(Libre)]); }),
     ("26-prueba-resultado", |a| [true, true, true, true, false, false].into_iter().for_each(|b| a.contestar(b))),
+    ("29-traducir", |a| a.ver(Seccion::Traducir)),
+    ("30-traducido", |a| {
+        a.explicar("I have worked here for five years. If I had more time, I would learn to play the guitar.");
+        a.recibir(Explicada { vez: 1, r: Ok(Explicacion {
+            traduccion: "Llevo cinco años trabajando aquí.".into(),
+            motivos: vec!["«have worked»: Se usa el presente perfecto porque la acción empezó en el pasado y continúa ahora.".into(),
+                "«for five years»: «for» indica cuánto dura algo. Con la fecha de inicio se usa «since».".into()],
+        }) });
+    }),
+    ("31-vocabulario", |a| a.ver(Seccion::Vocabulario)),
+    ("32-palabras", |a| a.vocabulario(&LISTAS[0])),
+    ("33-significado", |a| { a.empezar_vocabulario(); a.elegir_significado(0); }),
+    ("34-completar", |a| for _ in 0..8 { a.elegir_significado(0); a.siguiente_palabra(); }),
 ];
 
 struct Fotos {
